@@ -1,6 +1,12 @@
 # CHANGELOG
 날짜별 주요 변경과 결정 로그 (최신이 위).
 
+## 2026-11-30
+- **README 전면 개정**: 베이스라인 구조·학습 설정 (ACT 논문 Table III 대비, decoder 1층 차이 명시), 데이터·sim, 평가 프로토콜 v1, 실험 목록·결과 (E001–E003, sweep 1·2, v1 50 ep), 실패 유형, 축별 열린 문제, **개선안 기여 절차 (§8)**
+- E002·E003 실험 기록 커밋 (config, manifest, metrics JSONL, README 결과), sim 평가 rollouts (`experiments/*/metrics/rollouts_sim.jsonl`, plan)
+- `scripts/plot_eval_summary.py` + `figures/eval_summary`, `figures/e002_train_vs_heldout` (PNG 300 dpi + PDF)
+- `.github/pull_request_template.md` (개선안 PR 양식)
+
 ## 2026-11-28
 - **ADR-0004: sim success = protocol_v1** (오렌지 3개 in-box + released 0.10 m, 1 s 유지, 30 s 제한). LeIsaac `task_done`은 rest 자세 ±30°를 추가로 요구하는데 데이터 데모의 18/100만 만족함 (📏 `scripts/analyze_dataset_rest_pose.py`) → `success_leisaac`로 보조 기록
 - `leisaac_act_rollout.py`: `ProtocolJudge`, `--max_policy_steps` (30 s), 성공 시 조기 종료 + reset 1회 (pairing 유지, `init_layout` 기록), `--policy_mode step` (temporal ensembling)

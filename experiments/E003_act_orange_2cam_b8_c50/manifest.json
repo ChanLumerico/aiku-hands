@@ -1,0 +1,69 @@
+{
+  "schema_version": 1,
+  "exp_id": "E003",
+  "run_id": "act_orange_2cam_b8_val10_c50",
+  "start_ts": "2026-11-28T20:48:11.651+09:00",
+  "git_commit": "684d0fdd4789ad01fcef51c536f9ecf7ab3cab2f",
+  "git_dirty": true,
+  "git_dirty_files": [
+    "M experiments/registry.csv",
+    "?? configs/train/act_orange_2cam_b8_val10.yaml",
+    "?? configs/train/act_orange_2cam_b8_val10_c50.yaml",
+    "?? experiments/E002_act_orange_2cam_b8_val10/",
+    "?? experiments/E003_act_orange_2cam_b8_c50/"
+  ],
+  "git_branch": "main",
+  "cmdline": [
+    "/Users/chanlee/venvs/lerobot/bin/lerobot-train",
+    "--dataset.repo_id=edge-inference/cohab-so101-pick-orange-dataset",
+    "--dataset.root=/Users/chanlee/datasets/cohab_orange",
+    "--dataset.video_backend=pyav",
+    "--dataset.eval_split=0.1",
+    "--policy.type=act",
+    "--policy.chunk_size=50",
+    "--policy.n_action_steps=25",
+    "--policy.device=mps",
+    "--policy.push_to_hub=false",
+    "--batch_size=8",
+    "--num_workers=8",
+    "--steps=40000",
+    "--log_freq=500",
+    "--save_freq=10000",
+    "--eval_steps=5000",
+    "--trackio.enable=false",
+    "--output_dir=/Users/chanlee/Desktop/Programming/aiku-hands/runs/act_orange_2cam_b8_val10_c50",
+    "--job_name=act_orange_2cam_b8_val10_c50"
+  ],
+  "seed": 1000,
+  "python": "3.12.16",
+  "python_executable": "/Users/chanlee/venvs/lerobot/bin/python",
+  "torch": "2.15.0",
+  "lerobot": "0.7.0",
+  "mps_available": true,
+  "pip_freeze": "experiments/E003_act_orange_2cam_b8_c50/env/pip_freeze.txt",
+  "pip_freeze_sha256": "5f5dd9855fdfdc3c1c1f6f1fc18143fb3a9d19c32319281d86849ecc255c6735",
+  "host": {
+    "hostname": "Chans-M4-Max-Mac-Studio.local",
+    "hw_model": "Mac16,9",
+    "cpu_brand": "Apple M4 Max",
+    "mem_gb": 36.0,
+    "os": "Darwin 27.3.0",
+    "macos": "27.3"
+  },
+  "dataset": {
+    "repo_id": "edge-inference/cohab-so101-pick-orange-dataset",
+    "root": "/Users/chanlee/datasets/cohab_orange",
+    "info_json_sha256": "94574dc76d8f9262594023b3af1a7578e11857d1693f1cde894b0a23b12f690d",
+    "stats_json_sha256": "9e083ac6636888380e8fcb8eba8e45695ad4c1b61e930df33a9bdab6d525fe41",
+    "n_episodes": 100,
+    "n_frames": 60541,
+    "fps": 30,
+    "codebase_version": "v3.0"
+  },
+  "wrapper_cmdline": [
+    "scripts/run_train.py",
+    "--config",
+    "configs/train/act_orange_2cam_b8_val10_c50.yaml"
+  ],
+  "raw_log": "logs/act_orange_2cam_b8_val10_c50.log"
+}

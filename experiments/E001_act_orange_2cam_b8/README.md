@@ -71,6 +71,19 @@
   - paired (vs 70k h100): h25 max_placed +0.65 [+0.20, +1.15] (sign p = 0.065), 28k −0.30 [−0.80, +0.20]. step 효과는 불명확, 재질의 주기 효과는 경계선 수준
   - 31/120 ep가 오렌지 3개를 배치·유지했지만 rest 조건으로 실패 → [ADR-0004](../../docs/decisions/ADR-0004-sim-success-protocol.md)에서 success 정의 변경
   - 재현: `python3 scripts/analyze_sim_rollouts.py experiments/E001_act_orange_2cam_b8/metrics/rollouts_sim.jsonl --ref ck70k_h100`
+- sim rollout sweep 2 (protocol v1, 2026-11-28 05:51, HANDS run `20261128-055111_E001_eval2_exec_warmup`, [plan](eval/sim_sweep2_plan.json)): 같은 `rollouts_sim.jsonl`에 append, 조건명 `h100 / h25 / h10 / h25_nowarm / h25_restmed / te001` (`success_def = protocol_v1`)
+
+| 조건 (70k, 20 ep) | success | Wilson 95% CI | max_placed |
+|---|---|---|---|
+| h100 | 6/20 | [0.15, 0.52] | 2.00 |
+| h25 | 12/20 | [0.39, 0.78] | 2.45 |
+| h10 | 4/20 | [0.08, 0.42] | 1.55 |
+| temporal ensembling 0.01 | 5/20 | [0.11, 0.47] | 1.25 |
+| h25, warmup 없음 | 10/20 | [0.30, 0.70] | 2.15 |
+| h25, 데이터 중앙값 시작 자세 | 15/20 | [0.53, 0.89] | 2.70 |
+
+  - h25 vs h100 McNemar p = 0.031 · h10 vs h25 p = 0.008 · TE vs h25 p = 0.039 · 시작 자세 차이는 유의하지 않음
+  - sweep 1과 sweep 2의 같은 조건(h100) 반복 시 성공 여부 일치 10/20 → sim 반복 간 편차 큼 (루트 README §6.5)
 - sim rollout (9-grid × 50, protocol): 미실행
 
 ## 4. 관찰 / Observations

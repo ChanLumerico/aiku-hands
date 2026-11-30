@@ -1,0 +1,28 @@
+# E002: E001 setup + held-out 10% episodes (eval_split=0.1 -> last ceil(0.1*n) episodes per task held out),
+# held-out L1 every 5k steps (policy.eval(): z=0, no KL = inference condition), 100k steps, ckpt every 10k.
+# Question: does more training improve held-out action error, or only train L1? (decides whether >70k is worth it)
+exp_id: E002
+exp_dir: E002_act_orange_2cam_b8_val10
+run_id: act_orange_2cam_b8_val10
+entrypoint: lerobot-train
+notes: >
+  Identical to E001 except: 90/10 episode split, --eval_steps=5000, --steps=100000, --save_freq=10000.
+  Trains on 90 episodes (E001: 100), so E001 vs E002 rollouts differ by data too.
+  seed not passed -> lerobot 0.7.0 default seed=1000 (same as E001).
+args:
+  - --dataset.repo_id=edge-inference/cohab-so101-pick-orange-dataset
+  - --dataset.root=$HOME/datasets/cohab_orange
+  - --dataset.video_backend=pyav
+  - --dataset.eval_split=0.1
+  - --policy.type=act
+  - --policy.device=mps
+  - --policy.push_to_hub=false
+  - --batch_size=8
+  - --num_workers=8
+  - --steps=100000
+  - --log_freq=500
+  - --save_freq=10000
+  - --eval_steps=5000
+  - --trackio.enable=false
+  - --output_dir=runs/act_orange_2cam_b8_val10
+  - --job_name=act_orange_2cam_b8_val10

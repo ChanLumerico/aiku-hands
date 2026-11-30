@@ -1,0 +1,30 @@
+# E003: E002 recipe (90/10 held-out) with chunk_size 50 / n_action_steps 25, 40k steps.
+# Motivation (sweep 2, 📏): executing 25 of 100 predicted actions beat 100 (12 vs 6 /20, McNemar p=0.031),
+# while re-querying more often (h10, temporal ensembling) was worse. Training on a 50-step horizon makes the
+# model predict only what is executed next (🔮 less long-horizon averaging). 40k: E002 held-out L1 flat after 5k.
+exp_id: E003
+exp_dir: E003_act_orange_2cam_b8_c50
+run_id: act_orange_2cam_b8_val10_c50
+entrypoint: lerobot-train
+notes: >
+  Identical to E002 except --policy.chunk_size=50 --policy.n_action_steps=25 and --steps=40000.
+  Baseline for comparison: E002 @ 40k (same data split, same steps).
+args:
+  - --dataset.repo_id=edge-inference/cohab-so101-pick-orange-dataset
+  - --dataset.root=$HOME/datasets/cohab_orange
+  - --dataset.video_backend=pyav
+  - --dataset.eval_split=0.1
+  - --policy.type=act
+  - --policy.chunk_size=50
+  - --policy.n_action_steps=25
+  - --policy.device=mps
+  - --policy.push_to_hub=false
+  - --batch_size=8
+  - --num_workers=8
+  - --steps=40000
+  - --log_freq=500
+  - --save_freq=10000
+  - --eval_steps=5000
+  - --trackio.enable=false
+  - --output_dir=runs/act_orange_2cam_b8_val10_c50
+  - --job_name=act_orange_2cam_b8_val10_c50
