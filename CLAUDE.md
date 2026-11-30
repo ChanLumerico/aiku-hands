@@ -1,5 +1,9 @@
 # 🧭 aiku-hands — Claude Code 통합 지침 (Mac Studio · 연구용 repo)
 
+> **🔀 fork에서 개선안을 구현하는 기여자(AIKU 팀원)의 AI agent라면: 이 파일 대신 [AGENTS.md](AGENTS.md)를 따를 것.**
+> 이 파일은 maintainer 전용임 (Mac Studio·HANDS PC 절차, `ssh hands`, tmux, 실행 중 학습 보호 등). 공통 규칙 중 기여자에게도
+> 적용되는 것: 결과 지어내지 않기, 큰 파일·secret 커밋 금지, `__pycache__` 금지(bytecode guard), 평가 프로토콜(ADR-0004) 변경 금지.
+
 > 이 파일은 2026-11-27 첫 세션에서 사용자가 준 지침을 저장한 것임. 이후 모든 세션에 적용됨.
 > 상태 정보(§2, §3.1)는 바뀔 수 있으므로, 사실 판단은 항상 실측으로 다시 확인할 것.
 

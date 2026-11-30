@@ -6,6 +6,8 @@
 - E002·E003 실험 기록 커밋 (config, manifest, metrics JSONL, README 결과), sim 평가 rollouts (`experiments/*/metrics/rollouts_sim.jsonl`, plan)
 - `scripts/plot_eval_summary.py` + `figures/eval_summary`, `figures/e002_train_vs_heldout` (PNG 300 dpi + PDF)
 - `.github/pull_request_template.md` (개선안 PR 양식)
+- **`AGENTS.md`** (기여자 AI agent용: baseline 정확한 설정값, ACT 논문 대비 차이, 고정 평가, 구현 위치, 하드웨어 호환, 스모크·PR 규칙) + `CLAUDE.md` 상단 안내 + `.github/copilot-instructions.md`
+- `scripts/smoke_train.py`: config로 200-step 로컬 학습 (experiments/에 기록하지 않음)
 
 ## 2026-11-28
 - **ADR-0004: sim success = protocol_v1** (오렌지 3개 in-box + released 0.10 m, 1 s 유지, 30 s 제한). LeIsaac `task_done`은 rest 자세 ±30°를 추가로 요구하는데 데이터 데모의 18/100만 만족함 (📏 `scripts/analyze_dataset_rest_pose.py`) → `success_leisaac`로 보조 기록

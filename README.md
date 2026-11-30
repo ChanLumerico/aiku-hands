@@ -6,6 +6,7 @@
 > [40, 67] (E002 @ 40k). Training longer does not help; how actions are executed and which layouts appear in the data
 > matter more. Every number here is recomputed from committed JSONL and reported with a Wilson 95% CI.
 > **Improvement proposals: §8** (fork → implement → PR, we run them on Mac Studio + RTX 3060 + 8× Titan Xp).
+> **AI coding agents: read [AGENTS.md](AGENTS.md) first** (exact baseline config, fixed evaluation, implementation and PR rules).
 
 ## 목차 / Contents
 1. [목표와 연구 질문](#1-목표와-연구-질문--goal--rqs) · 2. [현재 상태](#2-현재-상태--status-2026-11-30) · 3. [베이스라인 모델](#3-베이스라인-모델--baseline-act)
@@ -206,6 +207,7 @@ lerobot 0.7.0의 ACT 구현을 그대로 사용함 (`--policy.type=act`). 📏 �
 - 축이 서로 겹치지 않게 고안함 (예: model architecture / loss formulation / data curation). 이 셋에 한정할 필요는 없음
 
 ### 8.1 절차
+0. **AI로 구현한다면** [AGENTS.md](AGENTS.md)를 먼저 읽히면 됨 (정확한 baseline 설정값, 바꾸면 안 되는 것, 구현 위치, 스모크·PR 규칙). Claude Code는 `CLAUDE.md`, Copilot은 `.github/copilot-instructions.md`를 통해서도 이 파일로 안내됨
 1. **Notion**: 프로젝트 페이지 아래 각자 페이지에 정리 (가설, 축, 바꾸는 것, 예상 효과, 어떤 실패 유형(§7.1)을 겨냥하는지)
 2. **Fork** → 브랜치 `exp/<이름>-<짧은설명>` (예: `exp/minsu-decoder7`)
 3. **구현**
@@ -213,7 +215,9 @@ lerobot 0.7.0의 ACT 구현을 그대로 사용함 (`--policy.type=act`). 📏 �
    - lerobot-train 인자만 바꾸는 개선 (예: 층 수, chunk, β, augmentation)은 **config 파일 하나로 끝남**. `lerobot-train --help`로 인자 이름 확인
    - 코드가 필요한 개선 (새 loss, 새 모듈, 데이터 전처리)은 `src/aiku_hands/` 아래에 둠. 정책 클래스가 바뀌면 sim 평가 서버 [sim/act_policy_server.py](sim/act_policy_server.py)가 그 checkpoint를 불러올 수 있게 수정까지 포함함 (현재 `ACTPolicy`만 로드)
    - 새 실행 스크립트 맨 위에 bytecode guard를 넣음 (`import sys as _sys; _sys.dont_write_bytecode = True`, [CLAUDE.md §3.9](CLAUDE.md))
-4. **스모크**: 200 step이 에러 없이 도는지 확인하고 로그를 PR에 첨부 (데이터: `huggingface-cli download edge-inference/cohab-so101-pick-orange-dataset --repo-type dataset --local-dir ~/datasets/cohab_orange`)
+4. **스모크**: `python scripts/smoke_train.py --config configs/train/<run_id>.yaml` (200 step, device 자동 선택, 결과는 gitignore된 `runs/smoke/`). 에러 없이 끝나고 loss가 줄어드는 로그를 PR에 첨부
+   - 데이터 1회 다운로드: `huggingface-cli download edge-inference/cohab-so101-pick-orange-dataset --repo-type dataset --local-dir ~/datasets/cohab_orange`
+   - 다른 위치면 `--root <경로>`, 명령만 보려면 `--print`
 5. **PR** → `main`. 템플릿([.github/pull_request_template.md](.github/pull_request_template.md))의 가설, 변경, config 경로, 스모크 로그, 예상 비용을 채움
 6. 학습과 평가는 이찬이 실행함: 40k 학습 → protocol v1 50 ep → E003과 같은 배치로 paired 비교 → 결과를 PR과 Notion에 공유
 
@@ -258,7 +262,8 @@ python scripts/make_figures.py E002_act_orange_2cam_b8_val10   # 학습 곡선
 | `configs/eval/` | sim 평가 config (조건 목록, protocol 파라미터) |
 | `experiments/<ID>/` | 실험별 README, config, manifest, `metrics/*.jsonl` (`rollouts_sim.jsonl` 포함), `eval/` plan |
 | `sim/` | 정책 서버, LeIsaac rollout, 평가 orchestrator (`eval.py`) |
-| `scripts/` | run_train, analyze_sim_rollouts, analyze_dataset_rest_pose, plot_eval_summary, make_figures, `ah` (원격 구동) |
+| `scripts/` | run_train, **smoke_train (기여자용)**, analyze_sim_rollouts, analyze_dataset_rest_pose, plot_eval_summary, make_figures, `ah` (원격 구동) |
+| `AGENTS.md` | 기여자의 AI agent용 지침 (baseline 정확한 설정, 변경 금지 항목, 구현·PR 규칙) |
 | `src/aiku_hands/` | logging, eval (wilson, rollout schema), viz, data |
 | `docs/` | 00 개요 · 01 Mac Studio · 02 HANDS PC · 03 데이터 · 04 평가 · 05 로깅 · 06 규칙 · 07 sim 롤아웃 · 08 원격 평가 · camera · ADR |
 | `runs/ logs/ data/` | git 제외 (checkpoint, raw 로그, 영상) |
