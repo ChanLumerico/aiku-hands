@@ -1,0 +1,34 @@
+# E0XX: the corrective-episode recipe (act_orange_2cam_b8_val10_c50_corr.yaml on the re-approach dataset) with the
+# corrective episodes drawn at 10% of every training epoch instead of their natural 30.2%.
+# Motivation: trained on the plain mix, the policy learned to approach an orange left off the plate but closed the
+# gripper further to the side of oranges it used to pick well, and the protocol v1 score dropped (44/100 vs 66/100).
+# 🔮 Seeing the corrective behaviour less often should keep the original grasp while keeping part of the approach.
+exp_id: E0XX
+exp_dir: E0XX_act_orange_2cam_b8_c50_corr_frac10
+run_id: act_orange_2cam_b8_val10_c50_corr_frac10
+entrypoint: scripts/train_task_fraction.py
+notes: >
+  Identical to the corrective-episode run except the training sampler: every frame of the 90 training
+  demonstrations once per epoch, plus a fresh random tenth-share of the corrective training frames
+  (task 1 of the dataset). Same dataset, episode split, normalization statistics, policy config, 40k steps and seed.
+  Baseline for comparison: E003 @ 40k, and the corrective-episode run at its natural share.
+args:
+  - --task_fraction=1:0.10
+  - --dataset.repo_id=edge-inference/cohab-so101-pick-orange-dataset
+  - --dataset.root=$HOME/datasets/cohab_orange_reapproach
+  - --dataset.video_backend=pyav
+  - --dataset.eval_split=0.1
+  - --policy.type=act
+  - --policy.chunk_size=50
+  - --policy.n_action_steps=25
+  - --policy.device=mps
+  - --policy.push_to_hub=false
+  - --batch_size=8
+  - --num_workers=8
+  - --steps=40000
+  - --log_freq=500
+  - --save_freq=10000
+  - --eval_steps=5000
+  - --trackio.enable=false
+  - --output_dir=runs/act_orange_2cam_b8_val10_c50_corr_frac10
+  - --job_name=act_orange_2cam_b8_val10_c50_corr_frac10
