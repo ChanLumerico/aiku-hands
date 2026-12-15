@@ -1,0 +1,46 @@
+# E0XX: E003 recipe + geometric augmentation of the FRONT camera only (shift, rotation, scale), 40k steps.
+# Motivation (📏 local runs of the E003 recipe): the front camera never moves in the 100 training episodes, but the
+# evaluation moves it at every reset. Measured on 200 evaluation resets against the training view: shift up to
+# 44 px in x and 39 px in y (median 11 px each), rotation -3.4..+3.0 deg. With the camera randomization switched
+# off (diagnostic, not protocol v1) the same checkpoint scores 75/100 against 98/150 with it on (+9.7 pp, 95% CI
+# -1.7..+21.1). 🔮 Showing the policy the same range of front views during training should close part of that gap.
+# The wrist camera is rigidly attached to the gripper and is not randomized in evaluation, so it is left as is.
+# ⚠ Overlaps with the Domain Randomization study (Model B), see AGENTS.md §2 fairness note.
+exp_id: E0XX
+exp_dir: E0XX_act_orange_2cam_b8_c50_frontaug
+run_id: act_orange_2cam_b8_val10_c50_frontaug
+entrypoint: scripts/train_aug_image_keys.py
+notes: >
+  Identical to E003 except the entrypoint (lerobot-train with the augmentation limited to --aug_image_keys) and
+  the --dataset.image_transforms.* flags: one RandomAffineReflect on observation.images.front for every training
+  sample, translate up to 7% of the width (45 px) and 8.5% of the height (41 px), rotation +-3.5 deg, scale
+  0.95..1.05, bilinear. The uncovered border is filled by mirroring the image (src/aiku_hands/transforms/affine_reflect.py)
+  instead of a flat colour: a constant band never appears in evaluation and its width would reveal the shift
+  (type "RandomAffine" gives lerobot's black fill). Held-out batches and the wrist camera are not augmented.
+  gpu_compile is off because torch.compile is not available on every machine (MPS, Windows).
+  Baseline for comparison: E003 @ 40k (same data split, same steps).
+args:
+  - --aug_image_keys=observation.images.front
+  - --dataset.repo_id=edge-inference/cohab-so101-pick-orange-dataset
+  - --dataset.root=$HOME/datasets/cohab_orange
+  - --dataset.video_backend=pyav
+  - --dataset.eval_split=0.1
+  - --dataset.image_transforms.enable=true
+  - --dataset.image_transforms.backend=gpu
+  - --dataset.image_transforms.gpu_compile=false
+  - --dataset.image_transforms.max_num_transforms=1
+  - '--dataset.image_transforms.tfs={"affine": {"weight": 1.0, "type": "RandomAffineReflect", "kwargs": {"degrees": [-3.5, 3.5], "translate": [0.07, 0.085], "scale": [0.95, 1.05], "interpolation": "bilinear"}}}'
+  - --policy.type=act
+  - --policy.chunk_size=50
+  - --policy.n_action_steps=25
+  - --policy.device=mps
+  - --policy.push_to_hub=false
+  - --batch_size=8
+  - --num_workers=8
+  - --steps=40000
+  - --log_freq=500
+  - --save_freq=10000
+  - --eval_steps=5000
+  - --trackio.enable=false
+  - --output_dir=runs/act_orange_2cam_b8_val10_c50_frontaug
+  - --job_name=act_orange_2cam_b8_val10_c50_frontaug
