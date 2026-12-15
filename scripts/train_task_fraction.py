@@ -8,6 +8,9 @@
 every frame of the other tasks is still seen once per epoch. Only the training sampler changes: the dataset, the
 episode split, the normalization statistics, the held-out loader and the checkpoint format are those of plain
 lerobot-train, so `sim/act_policy_server.py` loads the checkpoint unchanged.
+
+`--head_boost=<rows>:<share>` (optional, with one task group): `share` of the other tasks' draws start in the first
+`rows` frames of an episode instead of anywhere in it.
 """
 
 from __future__ import annotations
@@ -22,6 +25,7 @@ from pathlib import Path
 _sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))  # aiku_hands, also when it is not pip-installed
 
 FLAG = "--task_fraction="
+HEAD = "--head_boost="
 
 
 def main() -> None:
@@ -33,7 +37,11 @@ def main() -> None:
     # left: "<i>:<f>;<j>+<k>:<g>" (GroupFractionSampler).
     specs = [([int(x) for x in g.split(":")[0].split("+")], float(g.split(":")[1])) for g in values[0].split(";") if g]
     task_ids, fraction = specs[0]
-    _sys.argv = [a for a in _sys.argv if not a.startswith(FLAG)]
+    head = [a[len(HEAD):] for a in _sys.argv[1:] if a.startswith(HEAD)]
+    if len(head) > 1 or (head and len(specs) > 1):
+        raise SystemExit(f"{HEAD}<rows>:<share> goes once, with a single {FLAG} group")
+    head_rows, head_share = (int(head[0].split(":")[0]), float(head[0].split(":")[1])) if head else (0, 0.0)
+    _sys.argv = [a for a in _sys.argv if not a.startswith((FLAG, HEAD))]
 
     import lerobot.scripts.lerobot_train as lerobot_train
     from aiku_hands.sampling.task_fraction import GroupFractionSampler, TaskFractionSampler
@@ -60,7 +68,7 @@ def main() -> None:
             elif len(groups) > 1:
                 s = GroupFractionSampler(*args, groups=groups, **kwargs)
             else:
-                s = TaskFractionSampler(*args, target_episodes=target, fraction=fraction, **kwargs)
+                s = TaskFractionSampler(*args, target_episodes=target, fraction=fraction, head_rows=head_rows, head_share=head_share, **kwargs)
             built.append(s)
             return s
 
@@ -79,7 +87,8 @@ def main() -> None:
             return loaders
         logging.info(f"{FLAG}: task {task_index} ({len(target)} episodes, {len(s._target_pos)} training frames, natural "
                      f"share {s.natural_fraction:.4f}) -> {s.n_target_per_epoch} of {len(s)} frames per epoch "
-                     f"({s.n_target_per_epoch / len(s):.4f}); other tasks {len(s._other_pos)} frames, all every epoch")
+                     f"({s.n_target_per_epoch / len(s):.4f}); other tasks {len(s._other_pos)} frames, "
+                     + (f"{s.n_head_per_epoch} draws from the {len(s._head_pos)} frames in the first {head_rows} rows of an episode, the rest from all" if head else "all every epoch"))
         return loaders
 
     lerobot_train.make_dataloaders = make_dataloaders_with_fraction
