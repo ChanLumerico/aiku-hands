@@ -76,8 +76,11 @@ class GroupFractionSampler(EpisodeAwareSampler):
     without repetition while the group has enough frames and with whole extra passes beyond that. The epoch is shuffled.
     """
 
-    def __init__(self, dataset_from_indices, dataset_to_indices, *, groups: Sequence[tuple[Sequence[int], float]], **kwargs):
-        """`groups`: (episode indices, share) pairs; the shares sum to less than 1. Other arguments as `EpisodeAwareSampler`."""
+    def __init__(self, dataset_from_indices, dataset_to_indices, *, groups: Sequence[tuple[Sequence[int], float]],
+                 head_rows: int = 0, head_share: float = 0.0, **kwargs):
+        """`groups`: (episode indices, share) pairs; the shares sum to less than 1. Other arguments as `EpisodeAwareSampler`.
+
+        `head_rows`, `head_share` (default off): as in `TaskFractionSampler`, for the episodes in no group only."""
         super().__init__(dataset_from_indices, dataset_to_indices, **{**kwargs, "shuffle": True})
         lengths = np.diff(self._cum_lengths, prepend=0)
         absolute = np.concatenate([np.arange(s, s + n) for s, n in zip(self._starts, lengths)])  # position -> frame
@@ -95,10 +98,23 @@ class GroupFractionSampler(EpisodeAwareSampler):
             raise ValueError(f"shares {self.fractions} must be > 0 and sum below 1, and every group and the rest need frames")
         n_epoch = len(self._rest_pos) / (1 - total)
         self.n_group = [round(n_epoch * f) for f in self.fractions]
+        if not 0 <= head_share < 1 or (head_share > 0) != (head_rows > 0):
+            raise ValueError(f"head_rows and head_share go together, share in [0, 1): got {head_rows}, {head_share}")
+        is_head = np.zeros(int(to_i.max()), dtype=bool)
+        for a, b in zip(from_i, to_i):
+            is_head[a:min(a + head_rows, b)] = True
+        self._head_pos = self._rest_pos[is_head[absolute[self._rest_pos]]]
+        self.n_head_per_epoch = round(len(self._rest_pos) * head_share)
 
     def _iter_epoch(self, epoch: int, start: int) -> Iterator[int]:
         g = self._epoch_generator(epoch)
-        parts = [self._rest_pos]
+        rest = self._rest_pos
+        if self.n_head_per_epoch:
+            passes = -(-self.n_head_per_epoch // len(self._head_pos))
+            head = torch.cat([torch.randperm(len(self._head_pos), generator=g) for _ in range(passes)])[: self.n_head_per_epoch]
+            body = torch.randperm(len(rest), generator=g)[: len(rest) - self.n_head_per_epoch]
+            rest = np.concatenate([self._head_pos[head.numpy()], rest[body.numpy()]])
+        parts = [rest]
         for pos, n in zip(self._group_pos, self.n_group):
             passes = -(-n // len(pos))
             idx = torch.cat([torch.randperm(len(pos), generator=g) for _ in range(passes)])[:n].numpy()

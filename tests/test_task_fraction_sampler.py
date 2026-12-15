@@ -75,3 +75,18 @@ def test_head_boost_moves_draws_to_the_first_rows():
 def test_head_boost_needs_both_numbers():
     with pytest.raises(ValueError):
         TaskFractionSampler(FROM, TO, target_episodes=[2, 3], fraction=0.2, head_rows=5, seed=0)
+
+
+def test_groups_with_a_head_boost_for_the_rest():
+    from aiku_hands.sampling.task_fraction import GroupFractionSampler
+
+    # human = episode 0 (100 frames), small group = episode 1 (100 frames), rest = two corrective segments of 20 frames
+    bounds, groups = ([0, 100, 200, 220], [100, 200, 220, 240]), [([0], 0.4), ([1], 0.1)]
+    s = GroupFractionSampler(*bounds, groups=groups, head_rows=5, head_share=0.5, seed=0)
+    e = epoch(s)
+    rest = e[e >= 200]
+    assert len(s) == len(e) == 80 and s.n_group == [32, 8] and len(rest) == 40
+    assert s.n_head_per_epoch == 20 and (((rest - 200) % 20) < 5).sum() >= 20
+    assert ((e < 100).sum(), ((e >= 100) & (e < 200)).sum()) == (32, 8)
+    plain = epoch(GroupFractionSampler(*bounds, groups=groups, seed=0))
+    assert sorted(plain[plain >= 200].tolist()) == list(range(200, 240))  # off by default: every frame once
