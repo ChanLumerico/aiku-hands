@@ -14,7 +14,7 @@ REPO = Path(__file__).resolve().parents[1]
 for p in (REPO / "sim", REPO / "src", REPO / "tests" / "mock_sim"):
     sys.path.insert(0, str(p))
 import gen_core  # noqa: E402
-import teacher_8_2 as tch  # noqa: E402
+import teacher_server as tch  # noqa: E402
 from act_bridge import pack, unpack  # noqa: E402
 from aiku_hands.inference import takeover as T  # noqa: E402
 from mock_gen_rollout import MockAdapter  # noqa: E402
@@ -75,10 +75,12 @@ def test_episode_writer_roundtrip(tmp_path):
 
 
 class LocalClient:
-    """The teacher server's answers, in process (no socket): same reply dict as sim/teacher_8_2.py serve()."""
+    """The teacher server's answers, in process (no socket): same reply dict as sim/teacher_server.py serve()."""
 
-    def __init__(self):
-        self.srv = tch.Probe(T.Takeover(FakePolicy("main"), FakePolicy("other"), "off"))
+    def __init__(self, place=None):
+        tk = T.Takeover(FakePolicy("main"), FakePolicy("other"), "off")
+        tk.place = place
+        self.srv = tch.Probe(tk)
         self.info = self.srv.info
 
     def reset(self):
@@ -154,3 +156,20 @@ def test_disk_guard_stops_before_an_episode(tmp_path):
     assert any(e["type"] == "disk_warning" and e["next_k"] == 0 for e in ev)
     assert not (tmp_path / "rollouts_gen.jsonl").read_text().strip()
     assert [e for e, _ in prog.ev].count("disk_warning") == 1
+
+
+@needs_ffmpeg
+def test_place_rows_are_flagged_and_counted(tmp_path):
+    from test_teacher_server import _StubPlace  # plans a 75-row path at query 3, sent over three answers
+
+    a = _args(tmp_path, n_eps=1, post_success_steps=0)
+    gen_core.run(MockAdapter(a.episode_length_s), LocalClient(_StubPlace()), a, Prog(), pack, unpack)
+    (rec,) = [json.loads(x) for x in (tmp_path / "rollouts_gen.jsonl").read_text().splitlines()]
+    ev = [e for e in rec["events"] if e["kind"] == "place"]
+    assert len(ev) == 1 and ev[0]["why"] == "moved" and ev[0]["query"] == 3 and ev[0]["rows"] == 75
+    assert rec["n_place"] == 1 and rec["place_why"]["moved"] == 1 and rec["rows_place"] == 75
+    z = np.load(tmp_path / rec["episode_dir"] / "steps.npz")
+    assert z["q_place_why"][3] == gen_core.PLACE_WHY["moved"] and z["q_place_replaced"][3:6].tolist() == [1, 1, 1]
+    rows = np.isin(z["query"], [3, 4, 5])
+    assert z["place"][rows].all() and not z["place"][~rows].any()
+    assert np.allclose(z["action"][rows], 7.0)  # the executed command is the placement path

@@ -1,4 +1,4 @@
-"""Scripted fake policies for `sim/teacher_8_2.py --mock` (pipeline tests): they answer like sim/act_policy_server.py
+"""Scripted fake policies for `sim/teacher_server.py --mock` (pipeline tests): they answer like sim/act_policy_server.py
 ActServer (info, image_keys, reset, infer -> (chunk_size, 6) lerobot units) so the real takeover.Takeover rules run.
 
 main cycles through three episode modes so that every rule of the teacher fires somewhere:

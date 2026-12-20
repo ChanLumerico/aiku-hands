@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """Distillation-data generation on the HANDS PC: teacher server + Isaac sim per condition, every sim step recorded.
 
-    python3 sim/gen.py run configs/gen/distill_8-2_pilot.yaml        # live progress; Ctrl-C stops cleanly
+    python3 sim/gen.py run configs/gen/distill_swepl_pilot.yaml        # live progress; Ctrl-C stops cleanly
     python3 sim/gen.py run --resume latest                           # continue an interrupted run (exact in per_episode)
-    python3 sim/gen.py run configs/gen/distill_8-2_pilot.yaml --mock # pipeline test: fake teacher + fake sim (any machine)
+    python3 sim/gen.py run configs/gen/distill_swepl_pilot.yaml --mock # pipeline test: fake teacher + fake sim (any machine)
     python3 sim/gen.py watch [RUN]                                   # re-attach to a running generation
     python3 sim/gen.py summary [RUN] [--target 500] [--md]          # success, switch/release, time & disk per episode
     python3 sim/gen.py compare RUN --ref <rollouts.jsonl>           # paired check against an evaluation (teacher repro)
     python3 sim/gen.py list
 
-One condition = one teacher pair (sim/teacher_8_2.py, `envs.policy`) + one sim process (sim/gen_rollout.py,
+One condition = one teacher pair (sim/teacher_server.py, `envs.policy`) + one sim process (sim/gen_rollout.py,
 `envs.sim`), run one after another on the one GPU. Output: runs/gen/<run>/ (git-ignored)
   plan.json  manifest.json  events.jsonl  rollouts_gen.jsonl  progress.jsonl  system.jsonl  logs/
   conditions/<cond>/sim_info.json  episodes/ep_XXXXX/{front.mp4, wrist.mp4, steps.npz, meta.json}
@@ -57,14 +57,24 @@ from eval import (  # noqa: E402  (helpers of the evaluation orchestrator; eval.
 )
 from gen_core import EventLog, disk_free_gb, now_iso  # noqa: E402
 
+# Teachers measured on HANDS (h_eval, protocol_v1, 6 pairs x 50 episodes). A config names one; any of these keys set in
+# the config (or per condition: main_ckpt, other_ckpt) overrides the preset.
+TEACHERS = {
+    "8-2": {  # Notion "3. 문제2": 267/300
+        "main_ckpt": "rp_r2clean_d0_{pair}/checkpoints/040000/pretrained_model",
+        "other_ckpt": "rp_a2s_{pair}/checkpoints/040000/pretrained_model", "ema": False, "place_free": "off"},
+    "swepl": {  # h_eval/20261220-*_swepl_*: 283/300 (EMA weights saved as a plain pretrained_model; place_free on)
+        "main_ckpt": "rp_r2d0e_{pair}ema/checkpoints/040000/pretrained_model",
+        "other_ckpt": "rp_a2s_{pair}/checkpoints/040000/pretrained_model", "ema": False, "place_free": "on"},
+}
+TEACHER_KEYS = ("main_ckpt", "other_ckpt", "ema", "place_free")
+
 DEFAULTS = {
     "exp_id": "distill",
     "purpose": "generation",  # generation | repro (repro = evaluation of the teacher; curate_distill.py refuses it)
-    "teacher": "8-2",
+    "teacher": "swepl",  # a TEACHERS preset (or any label, with main_ckpt / other_ckpt / ema / place_free all set)
     "task": "LeIsaac-SO101-PickOrange-v0",
     "ckpt_root": "~/handiku/aiku-hands/runs/rp",
-    "main_ckpt": "rp_r2clean_d0_{pair}/checkpoints/040000/pretrained_model",
-    "other_ckpt": "rp_a2s_{pair}/checkpoints/040000/pretrained_model",
     "seed_mode": "per_episode",
     "seed_base": None,
     "forbidden_seeds": [1000],
@@ -105,6 +115,16 @@ def load_cfg(path: str) -> dict:
     envs = dict(cfg["envs"], **(user.pop("envs", None) or {}))
     cfg.update(user)
     cfg["envs"] = envs
+    preset = TEACHERS.get(str(cfg["teacher"]), {})
+    for k in TEACHER_KEYS:
+        if cfg.get(k) is None:
+            if k not in preset:
+                sys.exit(f"teacher {cfg['teacher']!r} is not a preset ({', '.join(TEACHERS)}): set {k} in the config")
+            cfg[k] = preset[k]
+    if isinstance(cfg["place_free"], bool):  # YAML 1.1 reads a bare on / off as a boolean
+        cfg["place_free"] = "on" if cfg["place_free"] else "off"
+    if cfg["place_free"] not in ("off", "on", "strict"):
+        sys.exit(f"place_free must be off | on | strict, not {cfg['place_free']!r}")
     return cfg
 
 
@@ -198,7 +218,8 @@ def write_manifest(rd: Path, plan: dict) -> None:
         }
     man = {
         "schema_version": 1, "exp_id": plan["exp_id"], "run_id": rd.name, "purpose": plan["purpose"],
-        "teacher": plan["teacher"], "created": plan["_created"], "updated": now_iso(), "host": plan["_host"],
+        "teacher": plan["teacher"], "teacher_cfg": {k: plan.get(k) for k in TEACHER_KEYS},
+        "created": plan["_created"], "updated": now_iso(), "host": plan["_host"],
         "git": plan["_git"], "config_file": plan.get("_config_file"), "mock": plan.get("_mock", False),
         "seed_mode": plan["seed_mode"], "seeds": seed_list(plan["_conditions"], plan),
         "forbidden_seeds": plan.get("forbidden_seeds"),
@@ -219,7 +240,7 @@ class State:
         self.plan = plan
         self.order = [c["name"] for c in plan["_conditions"]]
         self.c: Dict[str, dict] = {c["name"]: {"stage": "pending", "n_eps": c["episodes"], "done": 0, "succ": 0,
-                                              "sw": 0, "rel": 0, "ep": 0, "steps": 0, "max_steps": None, "sps": None,
+                                              "sw": 0, "rel": 0, "pl": 0, "ep": 0, "steps": 0, "max_steps": None, "sps": None,
                                               "infer_ms": None, "t_stage": None, "load_s": None, "ep_s": [], "mb": [],
                                               "rc": None, "disk": None}
                                    for c in plan["_conditions"]}
@@ -258,6 +279,7 @@ class State:
             s["succ"] += int(bool(e.get("success")))
             s["sw"] += int(e.get("n_switch") or 0)
             s["rel"] += int(e.get("n_release") or 0)
+            s["pl"] += int(e.get("n_place") or 0)
             s["ep_s"].append(e.get("duration_s", 0.0))
             s["mb"].append(e.get("mb", 0.0))
             s["disk"] = e.get("disk_free_gb")
@@ -306,7 +328,7 @@ def render(st: State, rd: Path, gpu: str = "") -> List[str]:
     for n in st.order:
         s = st.c[n]
         k, m = s["succ"], s["done"]
-        rate = f"{k}/{m}" + (f" ({100 * k / m:.0f}%)" if m else "") + f" · sw {s['sw']} · rel {s['rel']}"
+        rate = f"{k}/{m}" + (f" ({100 * k / m:.0f}%)" if m else "") + f" · sw {s['sw']} · rel {s['rel']} · pl {s['pl']}"
         if s["stage"] == "pending":
             L.append(f" ·  {n:<12} pending ({s['n_eps']} eps)")
         elif s["stage"] == "done":
@@ -479,11 +501,12 @@ class Runner:
         cfg, name = self.cfg, c["name"]
         port = pick_port(cfg["port"])
         slog = self.rd / "logs" / f"teacher_{name}.log"
+        srv_cmd = self.py("policy") + [str(SIM / "teacher_server.py"), "--name", str(cfg["teacher"]), "--place_free",
+                                       cfg["place_free"], "--port", str(port)] + (["--ema"] if cfg["ema"] else [])
         if self.mock:
-            srv_cmd = self.py("policy") + [str(SIM / "teacher_8_2.py"), "--mock", "--port", str(port)]
+            srv_cmd += ["--mock"]
         else:
-            srv_cmd = self.py("policy") + [str(SIM / "teacher_8_2.py"), "--main_ckpt", c["main_ckpt"], "--other_ckpt",
-                                           c["other_ckpt"], "--device", cfg["device"], "--port", str(port)]
+            srv_cmd += ["--main_ckpt", c["main_ckpt"], "--other_ckpt", c["other_ckpt"], "--device", cfg["device"]]
         self.ev("server_start", cond=name, port=port)
         self.elog.write("server_start", cond=name, port=port, main_ckpt=c["main_ckpt"], other_ckpt=c["other_ckpt"])
         srv = self.launch(srv_cmd, slog)
@@ -685,6 +708,10 @@ def summarize(rd: Path, md: bool, target: Optional[int]) -> dict:
              "eps_with_switch": sum(1 for r in rs if (r.get("n_switch_other") or 0) > 0),
              "release_per_ep": _mean([r.get("n_release") for r in rs]),
              "eps_with_release": sum(1 for r in rs if (r.get("n_release") or 0) > 0),
+             "place_per_ep": _mean([r.get("n_place") for r in rs]),
+             "eps_with_place": sum(1 for r in rs if (r.get("n_place") or 0) > 0),
+             "rows_place_share": (sum(r.get("rows_place") or 0 for r in rs)
+                                  / max(1, sum(r.get("episode_len_steps") or 0 for r in rs))),
              "rows_other_share": (sum(r.get("rows_other") or 0 for r in rs)
                                   / max(1, sum(r.get("episode_len_steps") or 0 for r in rs))),
              "post_steps_mean": _mean([r.get("post_steps") for r in rs]),
@@ -704,14 +731,15 @@ def summarize(rd: Path, md: bool, target: Optional[int]) -> dict:
           f"seed_mode {plan['seed_mode']} · git {plan.get('_git', {}).get('commit', '')[:8]}"
           + (" (MOCK)" if plan.get("_mock") else ""))
     hdr = ["cond", "n", "succ", "rate", "Wilson 95% CI", "steps|succ", "frames/ep", "MB/ep", "s/ep", "switch/ep",
-           "eps sw", "release/ep", "eps rel", "rows other", "ends"]
+           "eps sw", "release/ep", "eps rel", "place/ep", "eps pl", "rows other", "rows place", "ends"]
     fmt = []
     for name, s in rows:
         fmt.append((name, str(s["n"]), str(s["success"]), _f(s["rate"], "{:.2f}"),
                     "-" if not s["n"] else f"[{s['wilson95'][0]:.2f}, {s['wilson95'][1]:.2f}]",
                     _f(s["policy_steps_success_mean"], "{:.0f}"), _f(s["frames_mean"], "{:.0f}"), _f(s["mb_mean"]),
                     _f(s["duration_s_mean"]), _f(s["switch_per_ep"], "{:.2f}"), str(s["eps_with_switch"]),
-                    _f(s["release_per_ep"], "{:.2f}"), str(s["eps_with_release"]), f"{100 * s['rows_other_share']:.1f}%",
+                    _f(s["release_per_ep"], "{:.2f}"), str(s["eps_with_release"]), _f(s["place_per_ep"], "{:.2f}"),
+                    str(s["eps_with_place"]), f"{100 * s['rows_other_share']:.1f}%", f"{100 * s['rows_place_share']:.1f}%",
                     " ".join(f"{k}:{v}" for k, v in sorted(s["end_reasons"].items()))))
     if md:
         print("| " + " | ".join(hdr) + " |")

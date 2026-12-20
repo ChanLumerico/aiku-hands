@@ -1,7 +1,7 @@
 """Distillation-data rollouts in LeIsaac (Isaac Sim 5.1 / Isaac Lab 2.3 / LeIsaac 0.4.0): every sim step recorded.
 
 Runs in the **leisaac** conda env on the HANDS PC, from the repo (never inside ~/lerobot_ws/), launched by sim/gen.py.
-The teacher runs in a separate process (sim/teacher_8_2.py, lerobot 0.7.0 env). The episode loop and the judge are
+The teacher runs in a separate process (sim/teacher_server.py, lerobot 0.7.0 env). The episode loop and the judge are
 sim/gen_core.py, which compiles the evaluation's own judge from sim/leisaac_act_rollout.py (unchanged); this file only
 adapts the Isaac Lab env to it, exactly as sim/leisaac_act_rollout.py drives it:
   * env built the same way (parse_env_cfg, so101leader teleop device, recorders off, env_cfg.seed, episode_length_s)

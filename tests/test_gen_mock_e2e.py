@@ -45,7 +45,15 @@ def test_mock_generation_end_to_end(tmp_path):
     man = json.loads((rd / "manifest.json").read_text())
     assert man["purpose"] == "generation" and man["seeds"][0]["first"] == 300000 and man["seeds"][1]["last"] == 300003
     t = man["conditions"]["t3000"]["teacher"]
-    assert t["name"] == "8-2" and t["rules"]["STILL_M"] == 0.05 and man["conditions"]["t3000"]["reused_source_sha256"]
+    assert t["name"] == "swepl" and t["place_free"] == "on" and t["rules"]["STILL_M"] == 0.05
+    assert t["rules"]["place"] == "on" and man["conditions"]["t3000"]["reused_source_sha256"]
+    assert man["teacher_cfg"]["place_free"] == "on" and "rp_r2d0e_t3000ema" in man["conditions"]["t3000"]["main_ckpt"]
+    import numpy as np
+
+    z = np.load(rd / recs[0]["episode_dir"] / "steps.npz")
+    assert {"place", "q_place_why", "q_place_replaced", "q_place_todo"} <= set(z.files)
+    assert len(z["q_place_why"]) == len(z["q_frame"]) and len(z["place"]) == len(z["step"])
+    assert all(k in recs[0] for k in ("n_place", "place_why", "rows_place"))
     types = [e["type"] for e in _lines(rd / "events.jsonl")]
     assert types[0] == "run_start" and types[-1] == "run_end" and types.count("cond_done") == 2
     s = _gen(tmp_path / "runs", "summary", "latest", "--target", "500", "--json")

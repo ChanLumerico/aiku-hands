@@ -1,15 +1,18 @@
-# Distillation data, pilot: teacher 8-2 (Notion "3. 문제2", 267/300) on 50 new layouts, every sim step recorded.
-# Run on the HANDS PC: python3 sim/gen.py run configs/gen/distill_8-2_pilot.yaml   (pipeline test anywhere: --mock)
-# Measures time / GPU memory / disk per episode, success, switch and release frequency -> sizes distill_8-2.yaml.
-# Teacher pair t<seed> = main rp_r2clean_d0_t<seed> (4-1) + other rp_a2s_t<seed> (exp 7, dropout kept), both 040000.
+# Distillation data, pilot: teacher swepl (h_eval 20261220 swepl, 283/300) on 50 new layouts, every sim step recorded.
+# Run on the HANDS PC: python3 sim/gen.py run configs/gen/distill_swepl_pilot.yaml   (pipeline test anywhere: --mock)
+# Measures time / GPU memory / disk per episode, success, switch and release frequency -> sizes distill_swepl.yaml.
+# Teacher pair t<seed> = main rp_r2d0e_t<seed>ema (corrective d0, EMA) + other rp_a2s_t<seed> (exp 7, dropout kept),
+# both 040000, takeover rules wide alarm + release + place_free on (HANDS policy_server_takeover.py SWITCH_PLACE=1).
 # The six pairs rotate (one condition each); every record carries its pair.
-exp_id: distill_8-2
+exp_id: distill_swepl
 purpose: generation
-teacher: "8-2"
+teacher: swepl
 task: LeIsaac-SO101-PickOrange-v0
 ckpt_root: ~/handiku/aiku-hands/runs/rp          # contributor's runs on the HANDS PC (read only)
-main_ckpt: rp_r2clean_d0_{pair}/checkpoints/040000/pretrained_model
+main_ckpt: rp_r2d0e_{pair}ema/checkpoints/040000/pretrained_model   # EMA weights, saved as a plain pretrained_model
 other_ckpt: rp_a2s_{pair}/checkpoints/040000/pretrained_model
+ema: false                   # (not --ema: the rp_r2d0e_t*ema run dirs already hold the averaged weights)
+place_free: "on"             # SWITCH_PLACE=1: carry a held orange to a free spot inside the plate before opening
 seed_mode: per_episode       # episode with global index i resets with seed seed_base + i (regenerable alone)
 seed_base: 300000            # pilot: 300000..300049. Unused anywhere before (step-0 audit, 2026-12-20)
 # Evaluation seeds that generation must never use: ours (1000) + every seed found in the contributor's eval runs.
@@ -21,7 +24,7 @@ conditions:
   - {pair: t6000, episodes: 8}
   - {pair: t7000, episodes: 8}
   - {pair: t8000, episodes: 8}
-# Same protocol and execution as the teacher's evaluation (swd0wr plan.txt): h25, warmup 120 at the rest pose below,
+# Same protocol and execution as the teacher's evaluation (h_eval/20261220-*_swepl_*/plan.txt): h25, warmup 120 at the rest pose below,
 # protocol_v1 (hold 60, release 0.10 m), 1800 policy steps, chunk mode, no pacing.
 episode_length_s: 60.0
 warmup_steps: 120

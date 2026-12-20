@@ -12,7 +12,7 @@ Fidelity to the evaluation (sim/leisaac_act_rollout.py, ADR-0004):
 What is added (the evaluation loop does not have it):
   * every sim step is recorded: observation (state, front, wrist) BEFORE the step and the command executed in it
     (lerobot units), phase 0 warmup / 1 policy / 2 post-success, the judge after the step, object positions.
-  * the teacher's rule state m_t per query (sim/teacher_8_2.py `teacher` key), switch / release events.
+  * the teacher's rule state m_t per query (sim/teacher_server.py `teacher` key), switch / release / place events.
   * post-success: after protocol success the teacher keeps running for post_success_steps (phase 2), so curation
     can choose the length of the end-of-task hold. Success itself is decided exactly as in the evaluation.
   * seed_mode per_episode: env.reset(seed = seed_base + k) before episode k, so any episode (e.g. a failed layout)
@@ -51,11 +51,13 @@ PHASES = {"warmup": 0, "policy": 1, "post": 2}
 MODELS = {"main": 0, "other": 1}
 EVENTS = {None: 0, "other": 1, "main": 2}
 WHY = {None: 0, "open": 1, "folded": 2, "idle": 3}
-STEP_KEYS = ("step", "phase", "policy_step", "state", "action", "query", "row", "model", "release", "oranges", "plate",
-             "j_placed", "j_ok", "j_hold", "j_dist")
+PLACE_WHY = {None: 0, "kept": 1, "not a placement": 2, "out of reach": 3, "moved": 4}  # place_free.py records
+STEP_KEYS = ("step", "phase", "policy_step", "state", "action", "query", "row", "model", "release", "place", "oranges",
+             "plate", "j_placed", "j_ok", "j_hold", "j_dist")
 QUERY_KEYS = ("q_frame", "q_model", "q_event", "q_why", "q_move_m", "q_release", "q_infer_ms", "q_stall_still_n",
               "q_stall_rows_since_close", "q_stall_q_since_held", "q_stall_res", "q_held_still_n", "q_held_res_med3",
-              "q_carrying", "q_returning")
+              "q_carrying", "q_returning", "q_place_why", "q_place_replaced", "q_place_todo")
+U8 = {"q_model", "q_event", "q_why", "q_release", "q_carrying", "q_returning", "q_place_why", "q_place_replaced"}
 
 
 # ----------------------------------------------------------------------------- reused evaluation code
@@ -176,7 +178,7 @@ class EpisodeWriter:
         self.mt: list = []
 
     def frame(self, phase: int, policy_step: int, state, images: dict, action, query: int, row: int, model: int,
-              release: bool, objects: dict | None) -> None:
+              release: bool, objects: dict | None, place: bool = False) -> None:
         s = self.s
         s["step"].append(len(s["step"]))
         s["phase"].append(phase)
@@ -187,6 +189,7 @@ class EpisodeWriter:
         s["row"].append(row)
         s["model"].append(model)
         s["release"].append(release)
+        s["place"].append(place)
         nan3 = np.full(3, np.nan, np.float32)
         s["oranges"].append(np.asarray(objects["oranges"], np.float32) if objects else np.full((self.n_obj, 3), np.nan, np.float32))
         s["plate"].append(np.asarray(objects["plate"], np.float32) if objects else nan3)
@@ -207,10 +210,10 @@ class EpisodeWriter:
         q["q_frame"].append(len(self.s["step"]))  # index of the frame this query's first row is recorded at
         q["q_infer_ms"].append(nan if infer_ms is None else float(infer_ms))
         self.mt.append(mt)
-        if not mt:
+        if not mt:  # not a teacher server: unknown everywhere (255 in uint8 columns)
             for k in QUERY_KEYS[1:]:
                 if k != "q_infer_ms":
-                    q[k].append(-1 if k not in ("q_move_m", "q_stall_res", "q_held_res_med3") else nan)
+                    q[k].append(nan if k in ("q_move_m", "q_stall_res", "q_held_res_med3") else 255 if k in U8 else -1)
             return
         st, he, di = mt.get("stall", {}), mt.get("held", {}), mt.get("dir", {})
         q["q_model"].append(MODELS.get(mt.get("model"), 255))
@@ -226,19 +229,24 @@ class EpisodeWriter:
         q["q_held_res_med3"].append(nan if he.get("res_med3") is None else float(he["res_med3"]))
         q["q_carrying"].append(int(bool(di.get("carrying"))))
         q["q_returning"].append(int(bool(di.get("returning"))))
+        pl = mt.get("place") or {}  # None: the teacher runs without place_free
+        q["q_place_why"].append(PLACE_WHY.get(pl.get("why"), 255))
+        q["q_place_replaced"].append(int(bool(pl.get("replaced"))))
+        q["q_place_todo"].append(int(pl.get("todo") or 0))
 
     def n_frames(self) -> int:
         return len(self.s["step"])
 
     def _arrays(self) -> dict:
         dt = {"step": np.int32, "phase": np.uint8, "policy_step": np.int32, "state": np.float32, "action": np.float32,
-              "query": np.int32, "row": np.int16, "model": np.uint8, "release": np.bool_, "oranges": np.float32,
+              "query": np.int32, "row": np.int16, "model": np.uint8, "release": np.bool_, "place": np.bool_, "oranges": np.float32,
               "plate": np.float32, "j_placed": np.int8, "j_ok": np.bool_, "j_hold": np.int16, "j_dist": np.float32}
         out = {k: np.asarray(v, dtype=dt[k]) for k, v in self.s.items()}
         qdt = {"q_frame": np.int32, "q_model": np.uint8, "q_event": np.uint8, "q_why": np.uint8, "q_move_m": np.float32,
                "q_release": np.uint8, "q_infer_ms": np.float32, "q_stall_still_n": np.int16,
                "q_stall_rows_since_close": np.int32, "q_stall_q_since_held": np.int32, "q_stall_res": np.float32,
-               "q_held_still_n": np.int16, "q_held_res_med3": np.float32, "q_carrying": np.uint8, "q_returning": np.uint8}
+               "q_held_still_n": np.int16, "q_held_res_med3": np.float32, "q_carrying": np.uint8, "q_returning": np.uint8,
+               "q_place_why": np.uint8, "q_place_replaced": np.uint8, "q_place_todo": np.int16}
         out.update({k: np.asarray(v, dtype=qdt[k]) for k, v in self.q.items()})
         out["mt_json"] = np.array(json.dumps(jsonable(self.mt)))
         return out
@@ -393,11 +401,11 @@ def run(ad, client, a, prog, pack, unpack) -> str:
         prog.emit("ep_end", ep=k + 1, ep_index=ep_index, success=rec["success"], steps=rec["episode_len_steps"],
                   duration_s=rec["duration_s"], successes=successes, n_infer=rec["n_inferences"],
                   infer_ms=rec["mean_infer_ms"], max_placed=rec["max_objects_placed"], frames=saved["frames"],
-                  mb=saved["mb"], n_switch=rec["n_switch_other"], n_release=rec["n_release"],
+                  mb=saved["mb"], n_switch=rec["n_switch_other"], n_release=rec["n_release"], n_place=rec["n_place"],
                   disk_free_gb=rec["disk_free_gb"], end_reason=rec["end_reason"])
         print(f"[gen] {a.cond} k={k} ep_{ep_index:05d} seed={seed_k}: success={rec['success']} "
               f"({rec['end_reason']}) steps={rec['episode_len_steps']} frames={saved['frames']} "
-              f"switch={rec['n_switch_other']} release={rec['n_release']} {saved['mb']:.1f} MB")
+              f"switch={rec['n_switch_other']} release={rec['n_release']} place={rec['n_place']} {saved['mb']:.1f} MB")
     rollouts.close()
     prog.emit("done", successes=successes, n_eps=a.n_eps, status=status)
     elog.write("cond_sim_end", cond=a.cond, status=status, successes=successes)
@@ -420,8 +428,9 @@ def _episode(ad, client, a, prog, pack, unpack, H, placed, judge, w, rest, rest_
     n_placed = max_placed = None
     protocol = a.success_def == "protocol_v1"
     phase, auto_reset, stop = PHASES["policy"], False, False
-    events, rows_other, n_release, n_to_other, n_to_main = [], 0, 0, 0, 0
+    events, rows_other, n_release, n_to_other, n_to_main, rows_place = [], 0, 0, 0, 0, 0
     why_n = {"open": 0, "folded": 0, "idle": 0}
+    place_n = {w: 0 for w in PLACE_WHY if w}  # placements looked at (policy phase), by outcome
     t_ep = time.time()
     with ad.inference():
         while ad.is_running() and not stop:
@@ -437,7 +446,9 @@ def _episode(ad, client, a, prog, pack, unpack, H, placed, judge, w, rest, rest_
             w.query(mt, rep.get("infer_ms"))
             model = MODELS.get(mt.get("model"), 255) if mt else 255
             release = bool(mt and mt.get("release"))
-            if mt and (mt.get("event") or release):
+            pl = (mt.get("place") or {}) if mt else {}
+            placing = bool(pl.get("replaced"))
+            if mt and (mt.get("event") or release or pl.get("why")):
                 in_policy = phase == PHASES["policy"]
                 base = {"frame": w.n_frames(), "policy_step": steps, "query": n_infer - 1,
                         "phase": "policy" if in_policy else "post"}
@@ -452,15 +463,21 @@ def _episode(ad, client, a, prog, pack, unpack, H, placed, judge, w, rest, rest_
                 if release:
                     events.append(dict(base, kind="release", held_still_n=mt["held"]["still_n"]))
                     n_release += int(in_policy)
+                if pl.get("why"):
+                    events.append(dict(base, kind="place", why=pl["why"], done=pl.get("done"), dist=pl.get("dist"),
+                                       gap=pl.get("gap"), goal=pl.get("goal"), rows=pl.get("rows")))
+                    if in_policy:
+                        place_n[pl["why"]] = place_n.get(pl["why"], 0) + 1
             for i in range(horizon):
                 if i:
                     state, images = ad.state(), ad.images(cams)
                 w.frame(phase, steps + post_n + 1, state, images, chunk[i], n_infer - 1, i, model, release,
-                        ad.objects(placed))
+                        ad.objects(placed), placing)
                 terminated, timed_out = ad.step(actions[i: i + 1])
                 if phase == PHASES["policy"]:
                     steps += 1
                     rows_other += int(model == MODELS["other"])
+                    rows_place += int(placing)
                 else:
                     post_n += 1
                 if terminated:  # LeIsaac task_done (stricter than protocol_v1); env auto-reset already
@@ -517,7 +534,8 @@ def _episode(ad, client, a, prog, pack, unpack, H, placed, judge, w, rest, rest_
         "episode_len_steps": steps, "post_steps": post_n, "post_end": post_end,
         "n_inferences": n_infer, "mean_infer_ms": round(1000 * infer_s / max(n_infer, 1), 1),
         "n_switch_other": n_to_other, "n_switch_main": n_to_main, "n_release": n_release, "switch_why": why_n,
-        "rows_other": rows_other, "events": events, "init_layout": layout,
+        "rows_other": rows_other, "n_place": place_n["moved"], "place_why": place_n, "rows_place": rows_place,
+        "events": events, "init_layout": layout,
         "state0": [round(float(v), 2) for v in to_numpy(state0)], "duration_s": round(time.time() - t_ep, 2),
     }
 
