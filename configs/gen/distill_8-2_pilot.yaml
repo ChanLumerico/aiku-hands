@@ -1,0 +1,42 @@
+# Distillation data, pilot: teacher 8-2 (Notion "3. 문제2", 267/300) on 50 new layouts, every sim step recorded.
+# Run on the HANDS PC: python3 sim/gen.py run configs/gen/distill_8-2_pilot.yaml   (pipeline test anywhere: --mock)
+# Measures time / GPU memory / disk per episode, success, switch and release frequency -> sizes distill_8-2.yaml.
+# Teacher pair t<seed> = main rp_r2clean_d0_t<seed> (4-1) + other rp_a2s_t<seed> (exp 7, dropout kept), both 040000.
+# The six pairs rotate (one condition each); every record carries its pair.
+exp_id: distill_8-2
+purpose: generation
+teacher: "8-2"
+task: LeIsaac-SO101-PickOrange-v0
+ckpt_root: ~/handiku/aiku-hands/runs/rp          # contributor's runs on the HANDS PC (read only)
+main_ckpt: rp_r2clean_d0_{pair}/checkpoints/040000/pretrained_model
+other_ckpt: rp_a2s_{pair}/checkpoints/040000/pretrained_model
+seed_mode: per_episode       # episode with global index i resets with seed seed_base + i (regenerable alone)
+seed_base: 300000            # pilot: 300000..300049. Unused anywhere before (step-0 audit, 2026-12-20)
+# Evaluation seeds that generation must never use: ours (1000) + every seed found in the contributor's eval runs.
+forbidden_seeds: [200, 1000, 2000, 3000, 4000, 6200, 6300, 7000, 7001, 7002, 7003, 8000, 13000, 14000, 15000, 16000, 17000, 18000, 19000, 20000, 21000, 22000, 23000, 24000, 25000, 26000, 27000, 28000, 29000, 31000, 31100, 31200, 40000, 41000, 42000, 43000, 44000, 45000, 46000, 53000, 55000, 57000, 58000, 61000, 62000, 63000, 64000, 65000, 66000, 67000, 68000, 73000, 74000, 87000, 88000, 89000, 90000, 91000, 92000, 93000, 94000, 95000, 96000, 99000, 100000, 101000, 102000, 103000, 104000, 105000, 106000, 107000, 108000, 109000, 110000, 111000, 112000, 113000, 118000, 119000, 120000, 121000, 130000, 131000, 132000, 133000, 137000, 138000, 140000, 141000, 143000, 143050]
+conditions:
+  - {pair: t3000, episodes: 9}
+  - {pair: t4000, episodes: 9}
+  - {pair: t5000, episodes: 8}
+  - {pair: t6000, episodes: 8}
+  - {pair: t7000, episodes: 8}
+  - {pair: t8000, episodes: 8}
+# Same protocol and execution as the teacher's evaluation (swd0wr plan.txt): h25, warmup 120 at the rest pose below,
+# protocol_v1 (hold 60, release 0.10 m), 1800 policy steps, chunk mode, no pacing.
+episode_length_s: 60.0
+warmup_steps: 120
+rest: [27.3, -99.7, 96.6, 67.5, 30.6, 9.0]
+action_horizon: 25
+success_def: protocol_v1
+success_hold_steps: 60
+release_dist: 0.10
+max_policy_steps: 1800
+post_success_steps: 300      # teacher keeps running 5 s after success (phase 2); curation picks the hold length
+step_hz: 0
+video_fps: 30                # container fps = the human dataset's metadata (one frame per 1/60 s sim step)
+crf: 18
+preset: veryfast
+min_free_gb: 5.0
+device: cuda
+port: 5790
+envs: {policy: lerobot070, sim: leisaac}
