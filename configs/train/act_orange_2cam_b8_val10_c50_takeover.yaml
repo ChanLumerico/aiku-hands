@@ -1,0 +1,44 @@
+# E0XX: E003 recipe + segments that start where a policy had stalled, + front-camera augmentation.
+# The policy that takes over after a stall (src/aiku_hands/inference/takeover.py). Targets stall_jitter (README §7.1).
+# Measured alone (as in act_orange_2cam_b8_val10_c50_corrective_d0_ema.yaml), completed of 300: E003 recipe 186 -> 219.
+# ⚠ The stall segments are not in this repo or in the public dataset: the training needs that data set.
+# ⚠ The augmentation overlaps with the Domain Randomization study (Model B), AGENTS.md §2.
+exp_id: E0XX
+exp_dir: E0XX_act_orange_2cam_b8_c50_takeover
+run_id: act_orange_2cam_b8_val10_c50_takeover
+entrypoint: scripts/train_aug_fraction.py
+notes: >
+  Differs from act_orange_2cam_b8_val10_c50.yaml (E003) in the data, the sampler and the front-camera augmentation
+  (dropout stays 0.1, no EMA). Data = the 100 demonstrations (task 0) plus 197 segments (task 1) that start in scenes
+  where a policy had stalled or folded its arm in the simulator; a script that knows the orange positions brings the arm
+  back and replays a human grasp on one orange, then puts it on the plate. Every epoch: half demonstrations, half stall
+  segments, a quarter of the latter's draws from the first 25 frames of a segment. eval_split=0.1 holds out the last tenth of
+  every task. Normalization statistics are those of the demonstrations. The seed is the repo's default; the measured
+  runs used --seed=3000 ... 8000.
+args:
+  - --aug_image_keys=observation.images.front
+  - --task_fraction=0:0.5
+  - --head_boost=25:0.25
+  - --dataset.repo_id=edge-inference/cohab-so101-pick-orange-dataset
+  - --dataset.root=$HOME/datasets/cohab_orange_takeover
+  - --dataset.video_backend=pyav
+  - --dataset.eval_split=0.1
+  - --dataset.image_transforms.enable=true
+  - --dataset.image_transforms.backend=gpu
+  - --dataset.image_transforms.gpu_compile=false
+  - --dataset.image_transforms.max_num_transforms=1
+  - '--dataset.image_transforms.tfs={"affine": {"weight": 1.0, "type": "RandomAffineReflect", "kwargs": {"degrees": [-3.5, 3.5], "translate": [0.07, 0.085], "scale": [0.95, 1.05], "interpolation": "bilinear"}}}'
+  - --policy.type=act
+  - --policy.chunk_size=50
+  - --policy.n_action_steps=25
+  - --policy.device=mps
+  - --policy.push_to_hub=false
+  - --batch_size=8
+  - --num_workers=8
+  - --steps=40000
+  - --log_freq=500
+  - --save_freq=10000
+  - --eval_steps=5000
+  - --trackio.enable=false
+  - --output_dir=runs/act_orange_2cam_b8_val10_c50_takeover
+  - --job_name=act_orange_2cam_b8_val10_c50_takeover
