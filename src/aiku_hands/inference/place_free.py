@@ -65,7 +65,10 @@ def blobs(im: np.ndarray):
         return None, []
     part = (lab == 1 + int(np.argmax(st[1:, 4]))).astype(np.uint8)
     edge = np.concatenate(cv2.findContours(part, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[0])
-    centre, out = cv2.fitEllipse(cv2.convexHull(edge))[0], []
+    hull = cv2.convexHull(edge)
+    if len(hull) < 5:  # no ellipse: whatever it is, not the plate
+        return None, []
+    centre, out = cv2.fitEllipse(hull)[0], []
     n, lab, st, ce = cv2.connectedComponentsWithStats(orange)
     for i in range(1, n):
         if st[i, 4] < 250:

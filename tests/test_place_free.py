@@ -57,3 +57,11 @@ def test_free_spot_keeps_clear_of_the_oranges_in_the_plate():
 def test_strict_leaves_a_loose_grasp_beside_the_plate_alone():
     sent, event = (lambda p, c, s, _: p.act(c, s, ROW))(*setup([12.0, 0.0], strict=True, grip=20.0))
     assert event["why"] == "not a placement"
+
+
+@pytest.mark.parametrize("image", [np.zeros((480, 640, 3), np.uint8), np.full((480, 640, 3), 200, np.uint8),
+                                   np.random.default_rng(0).integers(0, 255, (480, 640, 3), dtype=np.uint8)])
+def test_a_picture_without_a_plate_is_no_view(image):
+    p = PlaceFree(Kinematics())
+    p.see(ROW, image)
+    assert p.seen is None
