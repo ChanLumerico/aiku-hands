@@ -16,6 +16,7 @@ Output: a LeRobot v3 dataset OUTSIDE the repo (e.g. ~/datasets/distill_s2_v1), f
 defaults as the human dataset. Two ways, as the fork's corrective datasets (local/tools/p3b/build_corrective_dataset.py):
   --human DIR   copy the human dataset, LeRobotDataset.resume it and append the synthetic episodes under their own task
                 string (mixing ratio: the training's task sampler)
+  --human DIR --in_place   DIR is already your own copy (e.g. one transferred for this): append to it, no second copy
   --like DIR    (default ~/datasets/cohab_orange) a new dataset with that dataset's fps, robot_type and features
 Normalization: after finalize, meta/stats.json is replaced by --stats_from (default: the human / like dataset's), so the
 statistics stay those of the human demos. distill_curation.json (next to meta/) records sources, rule, parameters and the
@@ -246,16 +247,25 @@ def main() -> int:
     ap.add_argument("--min_frames", type=int, default=50, help="output episodes shorter than this are dropped")
     ap.add_argument("--dry_run", action="store_true", help="selection and counts only, nothing written")
     ap.add_argument("--allow_mock", action="store_true", help="accept --mock runs (tests only)")
+    ap.add_argument("--in_place", action="store_true", help="with --human: append to that dataset itself (it must be "
+                    "your own copy; --out must name it)")
+    ap.add_argument("--min_free_gb", type=float, default=5.0, help="stop (and finalize what is written) below this")
     a = ap.parse_args()
 
     out = a.out.expanduser().resolve()
     if out == REPO or REPO in out.parents:
         sys.exit(f"--out {out} is inside the repo: datasets live outside it")
-    if out.exists() and not a.dry_run:
+    if a.in_place:
+        if a.human is None or a.human.expanduser().resolve() != out:
+            sys.exit("--in_place needs --human DIR with --out DIR (the same directory)")
+        if (out / "distill_curation.json").exists():
+            sys.exit(f"{out} already has synthetic episodes appended (distill_curation.json): use a fresh copy")
+    elif out.exists() and not a.dry_run:
         sys.exit(f"--out {out} exists (datasets are never overwritten)")
     ref = (a.human or a.like).expanduser().resolve()
     info = json.loads((ref / "meta" / "info.json").read_text(encoding="utf-8"))
     stats_from = (a.stats_from or ref / "meta" / "stats.json").expanduser().resolve()
+    stats_bytes = stats_from.read_bytes()  # read now: with --in_place the file is rewritten by finalize
     tail = human_tail(ref) if a.tail is None else {"source": "--tail", "median": int(a.tail)}
     rule = a.rule
     if a.no_partial:
@@ -303,7 +313,7 @@ def main() -> int:
               "params": {"tail": tail, "keep_q": a.keep_q, "stable": a.stable, "cut": a.cut, "min_frames": a.min_frames,
                          "open_th": OPEN_TH},
               "task": task, "runs": runs, "human": None if a.human is None else str(ref), "like": str(ref),
-              "stats_from": str(stats_from), "stats_sha256": sha256_file(stats_from), "totals": totals,
+              "stats_from": str(stats_from), "stats_sha256": hashlib.sha256(stats_bytes).hexdigest(), "totals": totals,
               "episodes": plan}
     if a.dry_run:
         return 0
@@ -313,7 +323,8 @@ def main() -> int:
 
     t0 = time.time()
     if a.human is not None:
-        shutil.copytree(ref, out)
+        if not a.in_place:
+            shutil.copytree(ref, out)
         n0 = json.loads((out / "meta" / "info.json").read_text())["total_episodes"]
         ds = LeRobotDataset.resume(a.repo_id or HUMAN_REPO_ID, root=out, video_backend="pyav", image_writer_threads=4)
     else:
@@ -321,8 +332,13 @@ def main() -> int:
         feats = {k: {kk: v for kk, v in info["features"][k].items() if kk in ("dtype", "shape", "names")} for k in FEATURES}
         ds = LeRobotDataset.create(a.repo_id or f"local/{out.name}", fps=int(info["fps"]), features=feats, root=out,
                                    robot_type=info.get("robot_type"), use_videos=True, image_writer_threads=4)
-    k_out = n0
+    k_out, stopped = n0, None
     for p in plan:
+        free = shutil.disk_usage(out).free / 1e9
+        if free < a.min_free_gb:
+            stopped = {"why": "disk", "free_gb": round(free, 2), "before": f"{p['run_id']} ep_{p['ep_index']:05d}"}
+            print(f"disk free {free:.1f} GB < {a.min_free_gb} GB: stopping, finalizing what is written", flush=True)
+            break
         p["out_index"] = list(range(k_out, k_out + len(p["out_episodes"])))
         k_out += len(p["out_episodes"])
         write(ds, Path(p["ep_dir"]), load_steps(Path(p["ep_dir"])), p["out_episodes"], task)
@@ -332,8 +348,9 @@ def main() -> int:
         if d.is_dir() and not any(d.iterdir()):
             d.rmdir()
     before = sha256_file(out / "meta" / "stats.json")
-    shutil.copyfile(stats_from, out / "meta" / "stats.json")
-    record |= {"stats_sha256_replaced": before, "stats_sha256_final": sha256_file(out / "meta" / "stats.json"),
+    (out / "meta" / "stats.json").write_bytes(stats_bytes)
+    record["episodes"] = [p for p in plan if "out_index" in p]
+    record |= {"stopped": stopped, "stats_sha256_replaced": before, "stats_sha256_final": sha256_file(out / "meta" / "stats.json"),
                "human_episodes": n0, "total_episodes": k_out, "write_s": round(time.time() - t0, 1)}
     (out / "distill_curation.json").write_text(json.dumps(record, indent=1, default=str), encoding="utf-8")
     print(f"wrote {out}: episodes {n0} human + {k_out - n0} synthetic · stats.json = {stats_from} "

@@ -104,8 +104,18 @@ def _like(tmp: Path) -> Path:
     d = tmp / "like"
     (d / "meta").mkdir(parents=True)
     (d / "meta" / "info.json").write_text(json.dumps(LIKE_INFO))
-    (d / "meta" / "stats.json").write_text(json.dumps({"action": {"mean": [1, 2, 3, 4, 5, 6]}}))
+    (d / "meta" / "stats.json").write_text(json.dumps(FAKE_STATS))
     return d
+
+
+def _st(shape, v):
+    a = np.full(shape, float(v)).tolist()
+    return {"mean": a, "std": np.full(shape, 1.0).tolist(), "min": a, "max": a, "count": [1000]}
+
+
+# complete enough for lerobot to aggregate new episodes into it (resume); distinct values to recognise it afterwards
+FAKE_STATS = {"action": _st(6, 1.5), "observation.state": _st(6, 2.5), "observation.images.front": _st((3, 1, 1), 0.25),
+              "observation.images.wrist": _st((3, 1, 1), 0.75)}
 
 
 def _fake_run(tmp: Path, **man) -> Path:
@@ -148,7 +158,7 @@ def test_written_dataset_reads_back(tmp_path):
     assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]
     rec = json.loads((out / "distill_curation.json").read_text())
     assert {p["kind"] for p in rec["episodes"]} == {"success", "partial_2"} and rec["totals"]["frames_cut_wait"] > 0
-    assert json.loads((out / "meta" / "stats.json").read_text()) == {"action": {"mean": [1, 2, 3, 4, 5, 6]}}
+    assert json.loads((out / "meta" / "stats.json").read_text()) == FAKE_STATS
     from lerobot.datasets.lerobot_dataset import LeRobotDataset
 
     ds = LeRobotDataset("local/ds", root=out, video_backend="pyav")
@@ -161,3 +171,16 @@ def test_written_dataset_reads_back(tmp_path):
     assert np.allclose(x["observation.state"].numpy(), z["state"][a + 3]) and np.allclose(x["action"].numpy(), z["action"][a + 3])
     assert x["task"] == "distill swepl s2_trim_stall" and not (out / "images").exists()
     assert not list((REPO / "scripts").glob("__pycache__"))
+    # --in_place: append to an own copy (here the dataset just written), stats kept, refused a second time
+    (out / "distill_curation.json").rename(tmp_path / "first_curation.json")
+    n_before = len(ds.meta.episodes["length"])
+    r = _cli("--run", rd, "--rule", "s1_raw_success", "--out", out, "--human", out, "--in_place", "--tail", 40,
+             "--task", "distill second", "--repo_id", "local/ds", "--allow_mock")
+    assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]
+    rec2 = json.loads((out / "distill_curation.json").read_text())
+    info = json.loads((out / "meta" / "info.json").read_text())
+    assert info["total_episodes"] == n_before + rec2["totals"]["episodes_out"] and info["total_tasks"] == 2
+    assert json.loads((out / "meta" / "stats.json").read_text()) == FAKE_STATS
+    r = _cli("--run", rd, "--rule", "s1_raw_success", "--out", out, "--human", out, "--in_place", "--tail", 40,
+             "--allow_mock")
+    assert r.returncode != 0 and "already has synthetic episodes" in r.stderr
