@@ -11,6 +11,12 @@ The sim decides how many of those actions to execute before asking again.
 --temporal_ensemble COEFF (ACT temporal ensembling, original ACT value 0.01): sets n_action_steps=1 and
 answers the `act` command with ONE ensembled action per call (policy.select_action); the sim must then
 query every step (rollout --policy_mode step).
+
+--takeover_ckpt PATH [--place_free on|strict]: a second ACT checkpoint answers after the arm has stalled, until it has put
+something down; a held orange is let go of when the arm stands still with it; --place_free puts oranges down on a free
+spot inside the plate (simulator only). See src/aiku_hands/inference/takeover.py. Without the flag nothing changes.
+
+--ema: serve lerobot's averaged weights (`pretrained_model_ema`, saved next to --ckpt by `--ema.type=...` trainings).
 """
 
 from __future__ import annotations
@@ -109,10 +115,24 @@ def main() -> int:
     ap.add_argument("--host", default="127.0.0.1", help="0.0.0.0 only on a trusted network (Tailscale)")
     ap.add_argument("--port", type=int, default=DEFAULT_PORT)
     ap.add_argument("--temporal_ensemble", type=float, default=None, help="ACT temporal ensembling coeff (0.01)")
+    ap.add_argument("--ema", action="store_true", help="load the averaged weights saved next to --ckpt")
+    ap.add_argument("--takeover_ckpt", type=Path, default=None, help="second ACT checkpoint, answers after a stall")
+    ap.add_argument("--place_free", default="off", choices=["off", "on", "strict"],
+                    help="with --takeover_ckpt: put oranges down on a free spot (strict: not when re-trying beside the plate)")
     a = ap.parse_args()
+    if a.place_free != "off" and a.takeover_ckpt is None:
+        ap.error("--place_free needs --takeover_ckpt")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
-    srv = ActServer(a.ckpt.expanduser(), pick_device(a.device), a.temporal_ensemble)
+    ckpt = a.ckpt.expanduser()
+    if a.ema:
+        ckpt = ckpt.with_name(ckpt.name + "_ema")
+    srv = ActServer(ckpt, pick_device(a.device), a.temporal_ensemble)
+    if a.takeover_ckpt is not None:
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+        from aiku_hands.inference.takeover import Takeover
+
+        srv = Takeover(srv, ActServer(a.takeover_ckpt.expanduser(), pick_device(a.device)), a.place_free)
     logging.info("loaded %s", srv.info)
     with listen(a.host, a.port) as lst:
         logging.info("listening on %s:%d", a.host, a.port)
