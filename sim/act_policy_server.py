@@ -18,6 +18,12 @@ camera rename map saved with the checkpoint (or --rename_map) says which policy 
 
 --policy_class goal_act: the goal-conditioned ACT of this repo (src/aiku_hands/policies/goal_act); same inputs and
 answers as ACT.
+
+--takeover_ckpt PATH [--place_free on|strict]: a second ACT checkpoint answers after the arm has stalled, until it has put
+something down; a held orange is let go of when the arm stands still with it; --place_free puts oranges down on a free
+spot inside the plate (simulator only). See src/aiku_hands/inference/takeover.py. Without the flag nothing changes.
+
+--ema: serve lerobot's averaged weights (`pretrained_model_ema`, saved next to --ckpt by `--ema.type=...` trainings).
 """
 
 from __future__ import annotations
@@ -155,11 +161,25 @@ def main() -> int:
     ap.add_argument("--task", default=None, help="language instruction (required by --policy_class smolvla)")
     ap.add_argument("--rename_map", type=json.loads, default=None,
                     help='smolvla: JSON {sim camera key: policy camera key}; default = the map saved with the checkpoint')
+    ap.add_argument("--ema", action="store_true", help="load the averaged weights saved next to --ckpt")
+    ap.add_argument("--takeover_ckpt", type=Path, default=None, help="second ACT checkpoint, answers after a stall")
+    ap.add_argument("--place_free", default="off", choices=["off", "on", "strict"],
+                    help="with --takeover_ckpt: put oranges down on a free spot (strict: not when re-trying beside the plate)")
     a = ap.parse_args()
+    if a.place_free != "off" and a.takeover_ckpt is None:
+        ap.error("--place_free needs --takeover_ckpt")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
-    srv = ActServer(a.ckpt.expanduser(), pick_device(a.device), a.temporal_ensemble,
+    ckpt = a.ckpt.expanduser()
+    if a.ema:
+        ckpt = ckpt.with_name(ckpt.name + "_ema")
+    srv = ActServer(ckpt, pick_device(a.device), a.temporal_ensemble,
                     a.policy_class, a.task, a.rename_map)
+    if a.takeover_ckpt is not None:
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+        from aiku_hands.inference.takeover import Takeover
+
+        srv = Takeover(srv, ActServer(a.takeover_ckpt.expanduser(), pick_device(a.device)), a.place_free)
     logging.info("loaded %s", srv.info)
     with listen(a.host, a.port) as lst:
         logging.info("listening on %s:%d", a.host, a.port)
