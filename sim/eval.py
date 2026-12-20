@@ -63,6 +63,7 @@ DEFAULTS = {
     "device": "cuda",
     "envs": {"policy": "lerobot070", "sim": "leisaac"},
     "server_timeout_s": 300,
+    "server_args": [],  # extra flags of sim/act_policy_server.py, e.g. ["--takeover_ckpt", "<pretrained_model>"]
     "sim_close_grace_s": 90,
     # success (ADR-0004): protocol_v1 = oranges in plate + released, held success_hold_steps, within max_policy_steps
     "success_def": "protocol_v1",
@@ -439,7 +440,8 @@ class Runner:
             self.ev("server_start", cond=first, ckpt=ck, port=port)
             srv = self.launch(self.py("policy") + [str(server_script), "--ckpt", str(ckpt_dir(cfg, ck)),
                                                   "--device", cfg["device"], "--port", str(port)]
-                              + (["--temporal_ensemble", str(te)] if te is not None else []), slog)
+                              + (["--temporal_ensemble", str(te)] if te is not None else [])
+                              + [str(x) for x in cfg["server_args"]], slog)
 
             def ready():
                 return slog.exists() and "listening on" in slog.read_text(errors="replace")

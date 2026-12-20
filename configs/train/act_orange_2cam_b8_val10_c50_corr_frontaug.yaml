@@ -1,0 +1,47 @@
+# E0XX: E003 recipe trained on the demonstrations plus corrective episodes, WITH the front-camera augmentation.
+# Motivation (📏 local runs): the corrective-episode model without augmentation (..._c50_corr.yaml) fell from 66/100
+# to 9/100. The 100 demonstrations have a fixed front camera, the corrective episodes were recorded in the
+# evaluation scene where the front camera moves at every reset, and that model switched to the slow scripted-expert
+# behaviour whenever the front view was not the fixed one (same state and wrist image, front shifted by ~14 px:
+# commanded 25-step move 27.8 -> 12.5 units; with the camera fixed in evaluation it scored 30/50 instead of 6/50).
+# 🔮 If every training sample has a shifted front view, the view no longer tells the two sources apart, so the
+# corrective behaviour has to be tied to the scene (an orange away from its start) instead of the camera.
+# ⚠ Two things differ from E003 at once (data + augmentation). Controls: ..._c50_frontaug.yaml (augmentation only)
+# and ..._c50_corr.yaml (data only). ⚠ Overlaps with the Domain Randomization study (Model B), AGENTS.md §2.
+exp_id: E0XX
+exp_dir: E0XX_act_orange_2cam_b8_c50_corr_frontaug
+run_id: act_orange_2cam_b8_val10_c50_corr_frontaug
+entrypoint: scripts/train_aug_image_keys.py
+notes: >
+  Identical to act_orange_2cam_b8_val10_c50_frontaug.yaml except the dataset root (the E003 dataset with the
+  corrective episodes appended, as in act_orange_2cam_b8_val10_c50_corr.yaml), i.e. identical to
+  act_orange_2cam_b8_val10_c50_corr.yaml except the entrypoint and the --dataset.image_transforms.* flags.
+  One RandomAffineReflect on observation.images.front for every training sample of both sources; held-out batches
+  and the wrist camera are not augmented. With eval_split=0.1 the original held-out episodes 90-99 stay held out,
+  plus the last tenth of the corrective episodes. No change to the policy or the server.
+  Baselines for comparison: E003 @ 40k, and the two single-change runs named above.
+args:
+  - --aug_image_keys=observation.images.front
+  - --dataset.repo_id=edge-inference/cohab-so101-pick-orange-dataset
+  - --dataset.root=$HOME/datasets/cohab_orange_corr
+  - --dataset.video_backend=pyav
+  - --dataset.eval_split=0.1
+  - --dataset.image_transforms.enable=true
+  - --dataset.image_transforms.backend=gpu
+  - --dataset.image_transforms.gpu_compile=false
+  - --dataset.image_transforms.max_num_transforms=1
+  - '--dataset.image_transforms.tfs={"affine": {"weight": 1.0, "type": "RandomAffineReflect", "kwargs": {"degrees": [-3.5, 3.5], "translate": [0.07, 0.085], "scale": [0.95, 1.05], "interpolation": "bilinear"}}}'
+  - --policy.type=act
+  - --policy.chunk_size=50
+  - --policy.n_action_steps=25
+  - --policy.device=mps
+  - --policy.push_to_hub=false
+  - --batch_size=8
+  - --num_workers=8
+  - --steps=40000
+  - --log_freq=500
+  - --save_freq=10000
+  - --eval_steps=5000
+  - --trackio.enable=false
+  - --output_dir=runs/act_orange_2cam_b8_val10_c50_corr_frontaug
+  - --job_name=act_orange_2cam_b8_val10_c50_corr_frontaug

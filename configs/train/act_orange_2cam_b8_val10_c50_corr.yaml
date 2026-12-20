@@ -1,0 +1,35 @@
+# E0XX: E003 recipe trained on the demonstrations plus corrective episodes (re-grasping an orange left off the plate).
+# Motivation: most E003 failures pass through an orange ending up away from where it started, after which the
+# policy does not go and get it. The 100 demonstrations contain almost no such state. The added episodes start
+# in exactly those states (visited by the E003 policy in simulation) and show the orange being picked up again
+# and put on the plate. 🔮 Data for the states the policy actually reaches should teach it to recover.
+exp_id: E0XX
+exp_dir: E0XX_act_orange_2cam_b8_c50_corr
+run_id: act_orange_2cam_b8_val10_c50_corr
+entrypoint: lerobot-train
+notes: >
+  Identical to E003 except the dataset root: the E003 dataset with corrective episodes appended as a second task
+  (the original 100 episodes are byte-identical; with eval_split=0.1 the original held-out episodes 90-99 stay
+  held out, plus the last tenth of the corrective episodes). No code change, no change to the policy or the server.
+  The corrective episodes were generated in simulation by a scripted expert that reads object poses; the trained
+  policy uses only the two cameras and the joint state, as before.
+  Baseline for comparison: E003 @ 40k (same steps, same policy config).
+args:
+  - --dataset.repo_id=edge-inference/cohab-so101-pick-orange-dataset
+  - --dataset.root=$HOME/datasets/cohab_orange_corr
+  - --dataset.video_backend=pyav
+  - --dataset.eval_split=0.1
+  - --policy.type=act
+  - --policy.chunk_size=50
+  - --policy.n_action_steps=25
+  - --policy.device=mps
+  - --policy.push_to_hub=false
+  - --batch_size=8
+  - --num_workers=8
+  - --steps=40000
+  - --log_freq=500
+  - --save_freq=10000
+  - --eval_steps=5000
+  - --trackio.enable=false
+  - --output_dir=runs/act_orange_2cam_b8_val10_c50_corr
+  - --job_name=act_orange_2cam_b8_val10_c50_corr

@@ -1,0 +1,32 @@
+# E0XX: E003 recipe with chunk_size 25 (= the 25 actions that are executed per query), 40k steps.
+# Motivation: E003 predicts 50 actions but only the first 25 are executed before the next query. Halving the
+# chunk from 100 (E002, 27/50) to 50 (E003, 36/50) helped (p=0.12). E003's README leaves open whether that came
+# from "aligning the predicted horizon with the executed one" or from "a shorter prediction target"; this run is
+# the training-side half of that question. 🔮 Predicting only what is executed spends the model on those 25 steps.
+exp_id: E0XX
+exp_dir: E0XX_act_orange_2cam_b8_c25
+run_id: act_orange_2cam_b8_val10_c25
+entrypoint: lerobot-train
+notes: >
+  Identical to E003 except --policy.chunk_size=25 (n_action_steps stays 25).
+  Baseline for comparison: E003 @ 40k (same data split, same steps).
+  No code change: the policy server returns (chunk_size, 6) and the rollout executes min(action_horizon, chunk_size).
+args:
+  - --dataset.repo_id=edge-inference/cohab-so101-pick-orange-dataset
+  - --dataset.root=$HOME/datasets/cohab_orange
+  - --dataset.video_backend=pyav
+  - --dataset.eval_split=0.1
+  - --policy.type=act
+  - --policy.chunk_size=25
+  - --policy.n_action_steps=25
+  - --policy.device=mps
+  - --policy.push_to_hub=false
+  - --batch_size=8
+  - --num_workers=8
+  - --steps=40000
+  - --log_freq=500
+  - --save_freq=10000
+  - --eval_steps=5000
+  - --trackio.enable=false
+  - --output_dir=runs/act_orange_2cam_b8_val10_c25
+  - --job_name=act_orange_2cam_b8_val10_c25

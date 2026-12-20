@@ -11,6 +11,19 @@ The sim decides how many of those actions to execute before asking again.
 --temporal_ensemble COEFF (ACT temporal ensembling, original ACT value 0.01): sets n_action_steps=1 and
 answers the `act` command with ONE ensembled action per call (policy.select_action); the sim must then
 query every step (rollout --policy_mode step).
+
+--policy_class smolvla --task "<instruction>" (default: act, unchanged): loads a lerobot 0.7.0 SmolVLA checkpoint
+(needs the `lerobot[smolvla]` extra) in float32. The sim still sends the dataset's cameras (front, wrist): the
+camera rename map saved with the checkpoint (or --rename_map) says which policy camera each one feeds.
+
+--policy_class goal_act: the goal-conditioned ACT of this repo (src/aiku_hands/policies/goal_act); same inputs and
+answers as ACT.
+
+--takeover_ckpt PATH [--place_free on|strict]: a second ACT checkpoint answers after the arm has stalled, until it has put
+something down; a held orange is let go of when the arm stands still with it; --place_free puts oranges down on a free
+spot inside the plate (simulator only). See src/aiku_hands/inference/takeover.py. Without the flag nothing changes.
+
+--ema: serve lerobot's averaged weights (`pretrained_model_ema`, saved next to --ckpt by `--ema.type=...` trainings).
 """
 
 from __future__ import annotations
@@ -20,6 +33,7 @@ import sys as _sys
 _sys.dont_write_bytecode = True  # repo rule: never create __pycache__ (CLAUDE.md §3.9)
 
 import argparse
+import json
 import logging
 import sys
 import time
@@ -43,25 +57,56 @@ def pick_device(req: str) -> str:
 
 
 class ActServer:
-    def __init__(self, ckpt: Path, device: str, temporal_ensemble: float | None = None):
+    def __init__(self, ckpt: Path, device: str, temporal_ensemble: float | None = None,
+                 policy_class: str = "act", task: str | None = None, rename_map: dict[str, str] | None = None):
         from lerobot import __version__ as lerobot_version
         from lerobot.configs.policies import PreTrainedConfig
-        from lerobot.policies.act.modeling_act import ACTPolicy
         from lerobot.policies.factory import make_pre_post_processors
 
+        if policy_class == "goal_act":  # a policy of this repo: its config type is registered before the checkpoint's config is read
+            sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+            from aiku_hands.policies.goal_act.modeling_goal_act import GoalACTPolicy
         cfg = PreTrainedConfig.from_pretrained(ckpt)
         cfg.device = device  # checkpoint was trained on mps; override for this host
-        if temporal_ensemble is not None:  # must be set before the policy is built (creates the ensembler)
-            cfg.temporal_ensemble_coeff = float(temporal_ensemble)
-            cfg.n_action_steps = 1
-        self.policy = ACTPolicy.from_pretrained(ckpt, config=cfg).to(device).eval()
+        overrides = {"device_processor": {"device": device}}
+        if policy_class in ("act", "goal_act"):
+            from lerobot.policies.act.modeling_act import ACTPolicy
+
+            if temporal_ensemble is not None:  # must be set before the policy is built (creates the ensembler)
+                cfg.temporal_ensemble_coeff = float(temporal_ensemble)
+                cfg.n_action_steps = 1
+            policy_cls = ACTPolicy if policy_class == "act" else GoalACTPolicy
+            self.policy = policy_cls.from_pretrained(ckpt, config=cfg).to(device).eval()
+        else:
+            from lerobot.policies.smolvla.modeling_smolvla import SmolVLAPolicy
+            from safetensors.torch import load_model
+
+            if temporal_ensemble is not None or not task:
+                raise ValueError("--policy_class smolvla needs --task and has no temporal ensembling")
+            # float32 (repo rule): lerobot 0.7.0 builds the VLM and most of the action expert in bfloat16 (the dtype
+            # in the VLM's own config), and from_pretrained would round a float32 checkpoint into them. So the empty
+            # model is cast first and then filled with every weight of the checkpoint (the public VLM is not fetched).
+            cfg.load_vlm_weights = False
+            self.policy = SmolVLAPolicy(cfg).float()
+            load_model(self.policy, str(ckpt / "model.safetensors"), strict=True)
+            self.policy.to(device).eval()
+            if rename_map:
+                overrides["rename_observations_processor"] = {"rename_map": rename_map}
         self.pre, self.post = make_pre_post_processors(
-            policy_cfg=cfg, pretrained_path=str(ckpt),
-            preprocessor_overrides={"device_processor": {"device": device}},
+            policy_cfg=cfg, pretrained_path=str(ckpt), preprocessor_overrides=overrides,
         )
         self.device = device
+        self.task = task
         self.image_keys = [k for k, f in cfg.input_features.items() if f.type.name == "VISUAL"]
         self.image_shapes = {k: tuple(cfg.input_features[k].shape) for k in self.image_keys}  # (C,H,W)
+        if policy_class == "smolvla":
+            # The sim sends the dataset's cameras; the preprocessor renames them. A pretrained VLA can declare more
+            # cameras than the dataset has, so only the policy cameras with a source are requested, and the frame
+            # size is not checked (the policy resizes whatever it gets).
+            renamed = next((s.rename_map for s in self.pre.steps if hasattr(s, "rename_map")), {})
+            source = {policy_key: sim_key for sim_key, policy_key in renamed.items()}
+            self.image_keys = [source.get(k, k) for k in self.image_keys if k in source or not source]
+            self.image_shapes = {}
         self.info = {
             "protocol": PROTOCOL_VERSION, "ckpt": str(ckpt), "lerobot": lerobot_version, "device": device,
             "image_keys": self.image_keys, "chunk_size": cfg.chunk_size, "n_action_steps": cfg.n_action_steps,
@@ -81,11 +126,14 @@ class ActServer:
             if cam not in images:
                 raise KeyError(f"missing camera {cam!r}; got {sorted(images)}")
             img = images[cam]
-            c, h, w = self.image_shapes[key]
-            if img.shape != (h, w, c):
-                raise ValueError(f"{cam}: expected HWC {(h, w, c)}, got {img.shape}")
+            if key in self.image_shapes:
+                c, h, w = self.image_shapes[key]
+                if img.shape != (h, w, c):
+                    raise ValueError(f"{cam}: expected HWC {(h, w, c)}, got {img.shape}")
             # training saw float32 CHW in [0,1] (decoded video); normalizer applies ImageNet mean/std
             obs[key] = torch.from_numpy(img).permute(2, 0, 1).float().div(255.0)
+        if self.task is not None:
+            obs["task"] = self.task
         return self.pre(obs)
 
     @torch.no_grad()
@@ -109,10 +157,29 @@ def main() -> int:
     ap.add_argument("--host", default="127.0.0.1", help="0.0.0.0 only on a trusted network (Tailscale)")
     ap.add_argument("--port", type=int, default=DEFAULT_PORT)
     ap.add_argument("--temporal_ensemble", type=float, default=None, help="ACT temporal ensembling coeff (0.01)")
+    ap.add_argument("--policy_class", default="act", choices=["act", "smolvla", "goal_act"], help="checkpoint type")
+    ap.add_argument("--task", default=None, help="language instruction (required by --policy_class smolvla)")
+    ap.add_argument("--rename_map", type=json.loads, default=None,
+                    help='smolvla: JSON {sim camera key: policy camera key}; default = the map saved with the checkpoint')
+    ap.add_argument("--ema", action="store_true", help="load the averaged weights saved next to --ckpt")
+    ap.add_argument("--takeover_ckpt", type=Path, default=None, help="second ACT checkpoint, answers after a stall")
+    ap.add_argument("--place_free", default="off", choices=["off", "on", "strict"],
+                    help="with --takeover_ckpt: put oranges down on a free spot (strict: not when re-trying beside the plate)")
     a = ap.parse_args()
+    if a.place_free != "off" and a.takeover_ckpt is None:
+        ap.error("--place_free needs --takeover_ckpt")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
-    srv = ActServer(a.ckpt.expanduser(), pick_device(a.device), a.temporal_ensemble)
+    ckpt = a.ckpt.expanduser()
+    if a.ema:
+        ckpt = ckpt.with_name(ckpt.name + "_ema")
+    srv = ActServer(ckpt, pick_device(a.device), a.temporal_ensemble,
+                    a.policy_class, a.task, a.rename_map)
+    if a.takeover_ckpt is not None:
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+        from aiku_hands.inference.takeover import Takeover
+
+        srv = Takeover(srv, ActServer(a.takeover_ckpt.expanduser(), pick_device(a.device)), a.place_free)
     logging.info("loaded %s", srv.info)
     with listen(a.host, a.port) as lst:
         logging.info("listening on %s:%d", a.host, a.port)

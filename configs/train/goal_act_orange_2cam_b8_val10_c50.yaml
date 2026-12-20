@@ -1,0 +1,32 @@
+# E0XX (local L060): goal-conditioned ACT. E003's recipe with one change: the policy first predicts the stage and the
+# place of the next gripper event (grasp / release / none) from the joint and image tokens that enter ACT's encoder, and
+# hands that prediction to the action decoder as one extra memory token (src/aiku_hands/policies/goal_act).
+# Targets come from the demonstrations alone: python scripts/build_goal_targets.py --root <dataset> --out <targets.npz>.
+# --policy.goal_zero=true is the control arm (same head and loss, zeroed goal token).
+# Evaluation: sim/act_policy_server.py --policy_class goal_act. About 54.7M parameters (ACT 51.7M); batch 8 peak 5.0 GB.
+exp_id: E0XX
+exp_dir: E0XX_goal_act_orange_2cam_b8_c50
+run_id: goal_act_orange_2cam_b8_val10_c50
+entrypoint: scripts/train_goal_act.py
+notes: >
+  Identical to E003 (act_orange_2cam_b8_val10_c50.yaml) except --policy.type=goal_act and --policy.goal_targets.
+args:
+  - --dataset.repo_id=edge-inference/cohab-so101-pick-orange-dataset
+  - --dataset.root=$HOME/datasets/cohab_orange
+  - --dataset.video_backend=pyav
+  - --dataset.eval_split=0.1
+  - --policy.type=goal_act
+  - --policy.goal_targets=$HOME/datasets/cohab_orange_goal_targets.npz
+  - --policy.chunk_size=50
+  - --policy.n_action_steps=25
+  - --policy.device=mps
+  - --policy.push_to_hub=false
+  - --batch_size=8
+  - --num_workers=8
+  - --steps=40000
+  - --log_freq=500
+  - --save_freq=10000
+  - --eval_steps=5000
+  - --trackio.enable=false
+  - --output_dir=runs/goal_act_orange_2cam_b8_val10_c50
+  - --job_name=goal_act_orange_2cam_b8_val10_c50

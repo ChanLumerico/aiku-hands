@@ -1,0 +1,34 @@
+# E0XX (local L058): SmolVLA fine-tuned from the public lerobot/smolvla_base on the same 90/10 split, batch 8, 40k steps.
+# A policy swap, not an ACT change: the flow-matching action expert is trained, the VLM stays frozen (lerobot defaults).
+# float32 only: the entry script casts the policy to float32 right after lerobot builds it (lerobot 0.7.0 keeps the VLM
+# in bfloat16). --policy.load_vlm_weights=false: the smolvla_base checkpoint fills every weight, so the public VLM
+# weights are not fetched first.
+# Cameras: the dataset's front / wrist feed the policy's camera1 / camera2 (camera3 stays unused, empty_cameras=0).
+# Needs the `lerobot[smolvla]` extra (transformers, num2words). Evaluation: sim/act_policy_server.py --policy_class smolvla
+# --task "<the dataset's task sentence>".
+exp_id: E0XX
+exp_dir: E0XX_smolvla_orange_2cam_b8
+run_id: smolvla_orange_2cam_b8_val10
+entrypoint: scripts/train_smolvla_fp32.py
+notes: >
+  Same data, split, batch size and step budget as E003; the policy, its pretraining and its optimizer preset
+  (AdamW 1e-4, cosine decay to 2.5e-6 over 30k steps after 1k warmup) are SmolVLA's.
+args:
+  - --dataset.repo_id=edge-inference/cohab-so101-pick-orange-dataset
+  - --dataset.root=$HOME/datasets/cohab_orange
+  - --dataset.video_backend=pyav
+  - --dataset.eval_split=0.1
+  - --policy.path=lerobot/smolvla_base
+  - --policy.load_vlm_weights=false
+  - --policy.device=mps
+  - --policy.push_to_hub=false
+  - '--rename_map={"observation.images.front":"observation.images.camera1","observation.images.wrist":"observation.images.camera2"}'
+  - --batch_size=8
+  - --num_workers=8
+  - --steps=40000
+  - --log_freq=500
+  - --save_freq=10000
+  - --eval_steps=5000
+  - --trackio.enable=false
+  - --output_dir=runs/smolvla_orange_2cam_b8_val10
+  - --job_name=smolvla_orange_2cam_b8_val10

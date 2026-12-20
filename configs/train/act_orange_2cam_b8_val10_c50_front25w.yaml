@@ -1,0 +1,34 @@
+# E0XX: E003 recipe with the L1 action loss weighted toward the executed part of the chunk while training.
+# The policy predicts 50 actions and executes the first 25 (h25). Offsets 0..24 keep weight 1, offsets 25..49 get
+# 0.5; the L1 is divided by the summed weights of the valid steps x 6 joints (scripts/train_chunk_weight.py).
+# Motivation (📏 local): chunk 25 (predicting only the executed part) lowered the held-out L1 of the executed 25
+# steps 0.3391 -> 0.3209 and scored 110/150 vs 102/150 (p = 0.36). 🔮 Weighting the executed part while keeping the
+# 50-step chunk may give the same precision without dropping the longer-horizon context.
+exp_id: E0XX
+exp_dir: E0XX_act_orange_2cam_b8_c50_front25w
+run_id: act_orange_2cam_b8_val10_c50_front25w
+entrypoint: scripts/train_chunk_weight.py
+notes: >
+  Identical to E003 except the training loss: L1 weight 1 on chunk offsets 0..24 and 0.5 on 25..49.
+  Same data, split, normalization, policy config (chunk 50, n_action_steps 25, KL weight 10), 40k steps and seed.
+  The held-out eval_loss is the unweighted lerobot loss. Baseline for comparison: E003 @ 40k.
+args:
+  - --chunk_weight=25:0.5
+  - --dataset.repo_id=edge-inference/cohab-so101-pick-orange-dataset
+  - --dataset.root=$HOME/datasets/cohab_orange
+  - --dataset.video_backend=pyav
+  - --dataset.eval_split=0.1
+  - --policy.type=act
+  - --policy.chunk_size=50
+  - --policy.n_action_steps=25
+  - --policy.device=mps
+  - --policy.push_to_hub=false
+  - --batch_size=8
+  - --num_workers=8
+  - --steps=40000
+  - --log_freq=500
+  - --save_freq=10000
+  - --eval_steps=5000
+  - --trackio.enable=false
+  - --output_dir=runs/act_orange_2cam_b8_val10_c50_front25w
+  - --job_name=act_orange_2cam_b8_val10_c50_front25w

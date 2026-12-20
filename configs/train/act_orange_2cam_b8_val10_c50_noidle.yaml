@@ -1,0 +1,36 @@
+# E0XX: the E003 recipe, with the long motionless stretches of the demonstrations never used as the observation of
+# a training sample.
+# Motivation: six stretches of the 90 training demonstrations (3,284 frames, 5.9%) show the arm holding still for
+# 200 frames or more: one wait before the first reach, one after an orange was dropped outside the plate, four after
+# the task was finished. Rollouts of E003-recipe models that fail by the time limit often end with the arm folded
+# and every planned action staying in place. 🔮 Not training on "see this, stay here" should make that ending rarer.
+exp_id: E0XX
+exp_dir: E0XX_act_orange_2cam_b8_c50_noidle
+run_id: act_orange_2cam_b8_val10_c50_noidle
+entrypoint: scripts/train_exclude_frames.py
+notes: >
+  Identical to E003 except the training sampler: frames inside the six listed ranges (episode:first-end, end
+  exclusive; every joint within 4 units over a 200-frame window) are never drawn, so an epoch has 52,487 start
+  frames instead of 55,771. The rows stay in the dataset: 261 samples that start less than a chunk before a range
+  keep 6,789 of its rows as action targets. Same dataset, episode split, normalization statistics, policy config,
+  40k steps and seed. Baseline for comparison: E003 @ 40k.
+args:
+  - --exclude_frames=11:16-231,11:600-877,33:789-996,33:1814-2564,39:406-736,40:407-1912
+  - --dataset.repo_id=edge-inference/cohab-so101-pick-orange-dataset
+  - --dataset.root=$HOME/datasets/cohab_orange
+  - --dataset.video_backend=pyav
+  - --dataset.eval_split=0.1
+  - --policy.type=act
+  - --policy.chunk_size=50
+  - --policy.n_action_steps=25
+  - --policy.device=mps
+  - --policy.push_to_hub=false
+  - --batch_size=8
+  - --num_workers=8
+  - --steps=40000
+  - --log_freq=500
+  - --save_freq=10000
+  - --eval_steps=5000
+  - --trackio.enable=false
+  - --output_dir=runs/act_orange_2cam_b8_val10_c50_noidle
+  - --job_name=act_orange_2cam_b8_val10_c50_noidle
