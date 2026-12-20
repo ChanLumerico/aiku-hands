@@ -2,7 +2,8 @@
 # The everyday policy of the takeover pair (src/aiku_hands/inference/takeover.py). Targets grasp_pos (README §7.1).
 # Measured (RunPod training, six seeds x 50 episodes on the HANDS PC, protocol v1 judge, evaluation seeds 61000 and
 # 62000), completed of 300: E003 recipe 186 -> corrective segments 231 -> dropout 0 259; inside the pair, EMA 274 -> 283.
-# ⚠ The corrective segments are not in this repo or in the public dataset: the training needs that data set.
+# ⚠ Needs orange_correction_dataset (the 100 public demonstrations + the segments; link in the pull request), not the
+# public dataset alone.
 # ⚠ The augmentation overlaps with the Domain Randomization study (Model B), AGENTS.md §2.
 exp_id: E0XX
 exp_dir: E0XX_act_orange_2cam_b8_c50_corrective_d0_ema
@@ -22,7 +23,7 @@ args:
   - --aug_image_keys=observation.images.front
   - --task_fraction=0:0.1707;4:0.3293
   - --dataset.repo_id=edge-inference/cohab-so101-pick-orange-dataset
-  - --dataset.root=$HOME/datasets/cohab_orange_corrective
+  - --dataset.root=$HOME/datasets/orange_correction_dataset
   - --dataset.video_backend=pyav
   - --dataset.eval_split=0.1
   - --dataset.image_transforms.enable=true
