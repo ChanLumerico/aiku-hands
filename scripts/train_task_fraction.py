@@ -32,7 +32,7 @@ def main() -> None:
     values = [a[len(FLAG):] for a in _sys.argv[1:] if a.startswith(FLAG)]
     if len(values) != 1:
         raise SystemExit(f"{FLAG}<task_index>:<fraction> is required once")
-    # "<i>:<f>" or "<i>+<j>+...:<f>" (2026-12-11, L050 round 2: several tasks share one fraction, e.g. human demos + the
+    # "<i>:<f>" or "<i>+<j>+...:<f>" (several tasks share one fraction, e.g. human demos + the
     # policy's own steps = IWR's non-intervention set). Several groups at fixed shares, the rest of the tasks taking what is
     # left: "<i>:<f>;<j>+<k>:<g>" (GroupFractionSampler).
     specs = [([int(x) for x in g.split(":")[0].split("+")], float(g.split(":")[1])) for g in values[0].split(";") if g]

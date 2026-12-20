@@ -70,7 +70,7 @@ class TaskFractionSampler(EpisodeAwareSampler):
 
 
 class GroupFractionSampler(EpisodeAwareSampler):
-    """Several groups of episodes at fixed shares of every epoch (L050 round 2, 2026-12-11: e.g. human demos 25 %, the
+    """Several groups of episodes at fixed shares of every epoch (e.g. human demos 25 %, the
     policy's own steps 25 %, interventions the remaining 50 %). The frames of the episodes in no group are all drawn once
     per epoch and make up the remaining share; each group contributes a fresh random draw of the size its share asks for,
     without repetition while the group has enough frames and with whole extra passes beyond that. The epoch is shuffled.
