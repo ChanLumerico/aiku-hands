@@ -70,6 +70,8 @@ parser.add_argument("--max_policy_steps", type=int, default=1800,
                     help="policy steps per episode, excluding warmup (1800 = 30 s protocol limit); 0 = env timeout only")
 parser.add_argument("--policy_mode", choices=["chunk", "step"], default="chunk",
                     help="chunk: execute --action_horizon actions per inference; step: 1 ensembled action per step")
+parser.add_argument("--traj_out", type=str, default=None,
+                    help="append one JSONL line per policy step (commanded action + joint state, lerobot units); off by default")
 parser.add_argument("--exp_id", type=str, default="E001")
 parser.add_argument("--ckpt_step", type=int, default=70000)
 parser.add_argument("--model", type=str, default="A")
@@ -332,6 +334,7 @@ def main(prog: Progress):
               warmup_steps=args_cli.warmup_steps, cams=cams, policy=info)
     need_reset = False
     out = open(args_cli.out, "a", encoding="utf-8")
+    traj = open(args_cli.traj_out, "a", encoding="utf-8") if args_cli.traj_out else None
     t_run = time.time()
     successes = 0
     obs_dict, _ = env.reset()
@@ -379,6 +382,12 @@ def main(prog: Progress):
                 for i in range(1 if step_mode else horizon):
                     obs_dict, _, terminated, time_outs, _ = step_env(actions[i : i + 1])
                     steps += 1
+                    if traj is not None:  # sim step = 1/60 s; action = joint target sent, state = joint position reached
+                        st = convert_leisaac_action_to_lerobot(obs_dict["policy"]["joint_pos"])[0]
+                        reset_now = bool(terminated[0]) or bool(time_outs[0])  # obs is already the next episode's
+                        traj.write(json.dumps({"ep": ep, "step": steps, "seed": args_cli.seed,
+                                               "action": [round(float(v), 3) for v in chunk[0 if step_mode else i]],
+                                               "state": None if reset_now else [round(float(v), 3) for v in to_numpy(st)]}) + "\n")
                     if terminated[0]:  # LeIsaac task_done (stricter than protocol_v1); env auto-reset already
                         success = success_leisaac = True
                         end_reason, success_step = "leisaac_success", steps
@@ -442,6 +451,8 @@ def main(prog: Progress):
         print(f"[rollout] ep {ep}: success={success} steps={steps} placed={n_placed} (max {max_placed}) -> {successes}/{ep}")
         # terminated/timed-out envs are auto-reset by Isaac Lab; obs_dict is already the new episode's obs
     out.close()
+    if traj is not None:
+        traj.close()
     client.close()
     prog.emit("done", successes=successes, n_eps=args_cli.eval_rounds)
     print(f"[rollout] done: {successes}/{args_cli.eval_rounds} (report with Wilson CI, see docs/04)")
