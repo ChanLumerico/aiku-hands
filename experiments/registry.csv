@@ -3,3 +3,4 @@ E000_act_orange_smoke,2026-11-27,done,ACT,cohab_orange,200,8,front+wrist,loss@20
 E001_act_orange_2cam_b8,2026-11-27,done,ACT,cohab_orange,70000,8,front+wrist,"sim protocol_v1 15/20 (h25, median start); l1@70k=0.140 (train)",experiments/E001_act_orange_2cam_b8/README.md
 E002_act_orange_2cam_b8_val10,2026-11-27,done,ACT,cohab_orange,100000,8,front+wrist,"sim protocol_v1 27/50 @40k, 30/50 @100k (h25); heldout L1 flat 0.51-0.53",experiments/E002_act_orange_2cam_b8_val10/README.md
 E003_act_orange_2cam_b8_c50,2026-11-28,done,ACT,cohab_orange,40000,8,front+wrist,sim protocol_v1 36/50 @40k (h25); vs E002@40k +18/-9 McNemar p=0.12,experiments/E003_act_orange_2cam_b8_c50/README.md
+E004_act_orange_2cam_b8_c50_corrective_d0_ema_swepl33,2026-12-21,running,ACT,distill_swepl_s2_mix816_v1,40000,8,front+wrist,,experiments/E004_act_orange_2cam_b8_c50_corrective_d0_ema_swepl33/README.md
